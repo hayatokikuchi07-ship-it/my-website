@@ -42,6 +42,7 @@ for (const [id, k] of Object.entries(key.receipts)) {
   if (m) {
     const ourPay = m.m === '現金' ? 'cash' : m.m;
     if (ourPay === 'cash' && k.payment === 'cash') out.ok++;
+    else if (/電子マネー/.test(m.m) && k.payment === 'emoney') out.ok++;
     else if (m.m === '翌月明細待ち' && (k.payment || '').startsWith('card')) out.ok++;
     else out.wrong.push(`${id}: ${m.m} と判定、正解は ${k.payment} ${k.note || ''}`);
     continue;
@@ -55,6 +56,7 @@ for (const [rk, k] of Object.entries(key.card_rows)) {
   if (!r) { out.silent.push(`${rk}: 読み込まれていない`); continue; }
   const ev = R.tx.find(t => t.id === 'T:' + r.id).evidence;
   if (k.evidence === 'none') { if (!ev.length && flagged.has(r.id)) out.ok++; else if (ev.length) out.wrong.push(`${rk}: 証拠なしが正解なのに ${ev} に結んだ`); else out.silent.push(`${rk}: 証拠なしなのに これ何？に出ていない`); continue; }
+  if (k.evidence === 'transfer') { if (ev.length) out.wrong.push(`${rk}: チャージなのに ${ev} に結んだ`); else if (flagged.has(r.id)) out.missedFlagged.push(`${rk}: これ何？へ（正解 チャージ）${k.note ? '  ' + k.note : ''}`); else out.silent.push(`${rk}: チャージが どこにも出ていない`); continue; }
   if (k.evidence === 'amazon' || k.evidence === 'meta') {
     const p = ev.find(e => !/\.jpg|\.txt/.test(e));
     if (p && p.endsWith('|' + k.platform_ref)) out.ok++;

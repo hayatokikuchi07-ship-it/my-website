@@ -168,7 +168,8 @@
     } else {
       const r = recBy(w.receipt);
       body = evHtml(w.receipt);
-      if (w.kind === 'unreadable') body += `<div class="card"><b>読めない所を入れてください</b><label class="f"><span>日付</span><input type="date" id="fx-date" value="${esc(r.ext.date || '')}"></label><label class="f"><span>合計金額</span><input type="number" id="fx-total" value="${r.ext.total == null ? '' : r.ext.total}"></label><label class="f"><span>お店</span><input type="text" id="fx-store" value="${esc(r.ext.store || '')}"></label><button class="btn pri" data-act="fix">これで読み直す</button></div>`;
+      if (w.kind === 'foreign') { (w.rows || []).map(rowBy).forEach(c => O(`カード明細と結ぶ：${esc(c.card)} ${esc(c.date)} ${esc(c.payee)} ${yen(c.amount)}`, 'linkrow', `data-row="${esc(c.id)}"`)); O('現金・その他で払った', 'cash'); }
+      else if (w.kind === 'unreadable') body += `<div class="card"><b>読めない所を入れてください</b><label class="f"><span>日付</span><input type="date" id="fx-date" value="${esc(r.ext.date || '')}"></label><label class="f"><span>合計金額</span><input type="number" id="fx-total" value="${r.ext.total == null ? '' : r.ext.total}"></label><label class="f"><span>お店</span><input type="text" id="fx-store" value="${esc(r.ext.store || '')}"></label><button class="btn pri" data-act="fix">これで読み直す</button></div>`;
       else {
         nearRows(r.ext.total, r.ext.date).forEach(c => O(`カード明細と結ぶ：${esc(c.card)} ${esc(c.date)} ${esc(c.payee)} ${yen(c.amount)}`, 'linkrow', `data-row="${esc(c.id)}"`));
         nearish(r.ext.total, r.ext.date).forEach(c => O(`金額が少し違う明細と結ぶ：${esc(c.card)} ${esc(c.date)} ${esc(c.payee)} ${yen(c.amount)}（差 ${yen(c.amount - r.ext.total)}）`, 'linkrow', `data-row="${esc(c.id)}"`));

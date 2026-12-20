@@ -37,6 +37,8 @@
     let m;
     if ((m = s.match(/(20\d{2})\s*[年\/\-.]\s*(\d{1,2})\s*[月\/\-.]\s*(\d{1,2})/))) return mk(+m[1], +m[2], +m[3]);
     if ((m = s.match(/(?:令和|R)\s*(\d{1,2})\s*[年.\/\-]\s*(\d{1,2})\s*[月.\/\-]\s*(\d{1,2})/i))) return mk(2018 + +m[1], +m[2], +m[3]);
+    const EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    if ((m = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2}),?\s+(20\d{2})/i))) return mk(+m[3], EN[m[1].toLowerCase()], +m[2]);
     if ((m = s.match(/(?:^|[^\d])(\d{2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?!\d)/))) return mk(2000 + +m[1], +m[2], +m[3]);
     return null;
   };
@@ -52,19 +54,31 @@
   C.num = s => { const m = C.fixOcr(C.nfkc(s)).replace(/\d+\s*点/g, '').replace(/-\s*¥\s*/g, '-').replace(/¥\s*/g, '').match(/-?\d[\d,]*/g); return m ? m.map(x => +x.replace(/,/g, '')) : []; };
 
   /* ---------- レシート文字 → 項目 ---------- */
-  const TOTAL_KEYS = ['合計金額', 'お買上計', 'お買上げ計', 'お買い上げ計', '領収金額', 'お支払金額', 'お支払い金額', '合計', 'ご利用額', 'ご利用金額', '金額'];
+  const TOTAL_KEYS = ['合計金額', 'お買上計', 'お買上げ計', 'お買い上げ計', '領収金額', 'お支払金額', 'お支払い金額', '合計', 'ご利用額', 'ご利用金額', '駐車料金', '金額'];
   const SKIP_TOTAL = /小計|対象|内税|外税|消費税|税率|点数|内訳|税額|割引|値引|お預|お釣|釣銭/;
   const CASH_RE = /お預り|お預かり|預り金|お釣り|お釣|おつり|釣銭|釣り銭|現金/;
-  const CARD_RE = /クレジット|VISA|MASTER|JCB|AMEX|DINERS|CREDIT|承認番号|(カード|ｶｰﾄﾞ)\s*(支払|払い|決済|売上|ご利用)/i;
+  const CARD_RE = /クレジット|VISA|MASTER|JCB|AMEX|DINERS|CREDIT|承認番号|QUICPay|(カード|ｶｰﾄﾞ)\s*(支払|払い|決済|売上|ご利用)/i;
+  // 電子マネー・QR決済の印（チャージ済みのお金で払ったもの）。QUICPay・iD はカードの後払いなので含めない
+  const EMONEY_RE = /Suica|PASMO|ICOCA|交通系\s*IC|PayPay|楽天\s*Edy|楽天ペイ|WAON|nanaco|d払い|au\s*PAY|メルペイ|電子マネー/i;
   const NOT_STORE = /領収|レシート|receipt|いらっしゃいませ|ありがとう|ご来店|^\s*[TＴ]\s?\d|電話|TEL|〒|^\d|^¥|様$|^上記|但し/i;
 
-  C.readReceipt = text => {
+  // ctx.uploaded_at：年が書かれていないレシート（「12月30日」だけ）の年を、撮った日から決めるのに使う
+  C.readReceipt = (text, ctx) => {
     const lines = String(text || '').split(/\r?\n/).map(l => C.nfkc(l).trim()
       .replace(/(?<=[^\x00-\x7F])[ \t]+(?=[^\x00-\x7F])/g, '')   // 「合 計」→「合計」
-      .replace(/-\s*¥\s*/g, '-¥').replace(/¥\s*-/g, '-¥')).filter(Boolean);
+      .replace(/-\s*¥\s*/g, '-¥').replace(/¥\s*-/g, '-¥')
+      .replace(/¥[\d ,]*\d/g, m => m.replace(/ /g, ''))).filter(Boolean);   // 「¥ 4 4 , 000」→「¥44,000」
     const all = lines.join('\n');
-    const out = { date: null, total: null, store: null, cash: CASH_RE.test(all), card: CARD_RE.test(all), tnum: null, items: [], problems: [] };
-    for (const l of lines) { const d = C.parseDate(l); if (d) { out.date = d; break; } }
+    const out = { date: null, total: null, store: null, cash: CASH_RE.test(all), card: CARD_RE.test(all), emoney: EMONEY_RE.test(all) && !CARD_RE.test(all), tnum: null, items: [], problems: [] };
+    const exitL = lines.find(l => /出庫|出場/.test(l) && C.parseDate(l));   // 駐車場は出た日
+    if (exitL) out.date = C.parseDate(exitL);
+    else for (const l of lines) { const d = C.parseDate(l); if (d) { out.date = d; break; } }
+    if (!out.date && ctx && ctx.uploaded_at) {
+      const md = all.match(/(?:^|[^\d])(\d{1,2})\s*月\s*(\d{1,2})\s*日/), up = String(ctx.uploaded_at).slice(0, 10);
+      if (md) { let y = +up.slice(0, 4), d = mk(y, +md[1], +md[2]); if (d && d > up) d = mk(y - 1, +md[1], +md[2]); if (d) { out.date = d; out.yearFromUpload = true; } }
+    }
+    // 外貨（$ や USD だけで円の金額がない）：円の金額はカード明細で決まる
+    if (!/¥|円/.test(all) && /\$\s*\d|USD/.test(all)) { out.currency = 'USD'; const f = all.match(/(?:Total|Amount paid|合計)[^\d$]*\$?\s*([\d,]+\.?\d*)/i); if (f) out.foreignTotal = +f[1].replace(/,/g, ''); }
     for (const key of TOTAL_KEYS) {
       for (let i = 0; i < lines.length && out.total == null; i++) {
         const l = lines[i];
@@ -87,7 +101,7 @@
       .map(l => l.replace(/[¥]?\s*[\d,]+\s*円?\s*$/, '').trim()).filter(x => x && !/^\d/.test(x));
     out.taxLines = C.readTaxLines(lines, out.total, /非課税/.test(all));
     if (!out.date) out.problems.push('日付が読めない');
-    if (out.total == null) out.problems.push('合計が読めない');
+    if (out.total == null) out.problems.push(out.currency ? '外貨のため円の金額がない' : '合計が読めない');
     return out;
   };
 
@@ -205,7 +219,7 @@
   C.compute = state => {
     const S = state.settings, D = state.decisions || [];
     const rows = (state.cardRows || []).slice();
-    const recs = (state.receipts || []).map(r => ({ ...r, ext: r.manual ? { ...C.readReceipt(r.text), ...r.manual, problems: [] } : C.readReceipt(r.text) }));
+    const recs = (state.receipts || []).map(r => ({ ...r, ext: r.manual ? { ...C.readReceipt(r.text, r), ...r.manual, problems: [] } : C.readReceipt(r.text, r) }));
     const payOv = new Map((state.decisions || []).filter(d => d.type === 'platpay').map(d => [d.platform, d.pay]));
     const plats = (state.platform || []).map(p => payOv.has(p.id) ? { ...p, pay: payOv.get(p.id) } : p);
     const dec = (type) => D.filter(d => d.type === type);
@@ -302,8 +316,14 @@
       if (suspect.has(r.id)) { res.whatIs.push({ kind: 'dup', receipt: r.id, of: suspect.get(r.id), q: '同じレシートが2回登録されていませんか？' }); return; }
       if (res.linkBy.has(r.id) || res.method.has(r.id) || ambE.has(r.id)) return;
       const e = r.ext;
-      if (e.problems.length) res.whatIs.push({ kind: 'unreadable', receipt: r.id, q: `読み取れない所があります（${e.problems.join('・')}）` });
+      if (e.currency && e.total == null) {
+        // 外貨：金額では探せないので、店名と日付が近いカード明細を候補に出す（人が選ぶ）
+        const used = new Set(res.link.keys());
+        const opts = rows.filter(x => !used.has(x.id) && e.date && Math.abs(C.days(x.date, e.date)) <= 5 && C.sim(x.payee, e.store) >= 0.4).map(x => x.id);
+        res.whatIs.push({ kind: 'foreign', receipt: r.id, rows: opts, q: `外貨のレシートです（${e.currency} ${e.foreignTotal != null ? e.foreignTotal : '?'}）。どのカード明細ですか？` });
+      } else if (e.problems.length) res.whatIs.push({ kind: 'unreadable', receipt: r.id, q: `読み取れない所があります（${e.problems.join('・')}）` });
       else if (e.cash && e.card) res.whatIs.push({ kind: 'mixed', receipt: r.id, q: '現金とカードの両方の印があります。どちらで払いましたか？' });
+      else if (e.emoney && !e.cash) res.method.set(r.id, { m: '電子マネー・QR', how: '自動（電子マネーの印）' });
       else if (e.cash) res.method.set(r.id, { m: '現金', how: '自動（お預り・お釣り）' });
       else if (e.card && latest && C.days(latest, e.date) <= S.tolDays) res.method.set(r.id, { m: '翌月明細待ち', how: '自動' });
       else if (e.card) res.whatIs.push({ kind: 'cardmissing', receipt: r.id, q: 'カード払いの印がありますが、カード明細に見つかりません' });
