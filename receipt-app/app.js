@@ -13,10 +13,18 @@
   const blank = () => ({ v: 1, settings: C.defaultSettings(), cardRows: [], platform: [], receipts: [], imports: [], decisions: [], overrides: {}, history: [], trash: [] });
 
   /* ---------- 保存と再計算 ---------- */
-  async function save() { await Store.save(S); }
+  async function save() {
+    try { await Store.save(S); }
+    catch (e) {
+      if (e.message !== 'conflict') { toast('保存できませんでした：' + e.message); throw e; }
+      // 同時に別の人が保存していた：最新を読み込み直す（今の1操作はやり直しが必要）
+      S = e.latest || S; recompute(); render(); toast('ほかの人が先に更新していました。最新に読み込み直したので、もう一度操作してください');
+      throw e;
+    }
+  }
   function recompute() { R = C.compute(S); }
   function log(target, field, from, to) { S.history.push({ ts: now(), user: S.settings.user, target, field, from, to }); }
-  async function commit(msg) { recompute(); await save(); render(); if (msg) toast(msg); }
+  async function commit(msg) { recompute(); try { await save(); } catch (e) { return; } render(); if (msg) toast(msg); }
   function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
 
 
@@ -335,7 +343,7 @@
     if (ds.rec) { const tx = R.tx.find(x => x.evidence.includes(ds.rec) || x.id === 'T:' + ds.rec); if (tx) return openTx(tx.id); return; }
     if (ds.act) return answer(ds.act, t);
     if ('demo' in ds) return loadDemo();
-    if ('export' in ds) { const tx = R.tx.filter(inMonth); exportCsv(tx); log('書き出し', 'CSV', '', `${tx.length}件`); return save(); }
+    if ('export' in ds) { const tx = R.tx.filter(inMonth); exportCsv(tx); log('書き出し', 'CSV', '', `${tx.length}件`); return save().catch(() => { }); }
     if ('addtext' in ds) { const v = $('#ocr').value.trim(); if (!v) return; S.receipts.push({ id: uid('r_') + '.txt', text: v, uploaded_at: now(), uploaded_by: S.settings.user }); log('レシート', '文字で追加', '', ''); return commit('追加しました'); }
     if ('confirmall' in ds) { const tx = R.tx.filter(inMonth).filter(x => x.status === '確認待ち'); if (!(await ask(`${tx.length}件を確定します`))) return; tx.forEach(x => setOv(x, 'confirmed', true)); return commit('確定しました'); }
     if (ds.trashimp) return trash('import', ds.trashimp);
@@ -357,12 +365,15 @@
     if (e.target.id === 'cardfile') importFiles('card', [...e.target.files]);
     if (e.target.id === 'platfile') importFiles('plat', [...e.target.files]);
     if (e.target.id === 'month') { month = e.target.value; render(); }
-    if (e.target.id === 'who') { S.settings.user = e.target.value; save(); }
+    if (e.target.id === 'who') { S.settings.user = e.target.value; save().catch(() => { }); }
   });
   document.addEventListener('input', e => { if (e.target.id === 'search') { search = e.target.value; const p = e.target.selectionStart; render(); const s = $('#search'); s.focus(); s.setSelectionRange(p, p); } });
 
   (async () => {
-    S = (await Store.load()) || blank();
+    try { S = (await Store.load()) || blank(); }
+    catch (e) { $('#main').innerHTML = `<div class="card"><h2>開けませんでした</h2><p>${esc(e.message || e)}</p></div>`; return; }
+    // Google ドライブ版では、ログインしている人の名前で記録する
+    if (Store.whoami) { try { const me = await Store.whoami(); if (me) { if (!S.settings.users.includes(me)) S.settings.users.push(me); S.settings.user = me; } } catch (e) { } }
     recompute(); render();
   })();
 })();

@@ -26,7 +26,13 @@
     return {
       name: 'Google ドライブ',
       load: async () => { const s = await call('loadState'); return s ? JSON.parse(s) : null; },
-      save: state => call('saveState', JSON.stringify(state)),
+      // 他の人が先に保存していたら、保存せずに最新の中身を返してもらう
+      save: async state => {
+        const r = JSON.parse(await call('saveState', JSON.stringify(state), state.rev || 0));
+        if (r.conflict) { const e = new Error('conflict'); e.latest = r.state ? JSON.parse(r.state) : null; throw e; }
+        state.rev = r.rev;
+      },
+      whoami: () => call('whoami'),
       putPhoto: (id, dataUrl) => call('putPhoto', id, dataUrl),
       getPhoto: id => call('getPhoto', id),
       dropPhotos: ids => call('dropPhotos', ids)
