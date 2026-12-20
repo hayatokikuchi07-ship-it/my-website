@@ -88,3 +88,21 @@ function ocrPhoto(id) {
   try { return DocumentApp.openById(tmp.id).getBody().getText(); }
   finally { DriveApp.getFileById(tmp.id).setTrashed(true); }
 }
+
+/**
+ * 毎朝のお知らせ：「これ何？」が残っていたら、持ち主にメールで知らせる。
+ * （Ramp が、レシートが足りないとその人にSMSで知らせる仕組みをまねた。メールは Google の中だけで送る）
+ * 使い方：エディタで setupDaily を1回実行する。※まだ本物の Google の環境では試していない。
+ */
+function setupDaily() {
+  ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'dailyDigest'; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('dailyDigest').timeBased().everyDays(1).atHour(7).create();
+}
+function dailyDigest() {
+  const txt = read_(); if (!txt) return;
+  const o = JSON.parse(txt).open || {};
+  if (!o.whatIs && !o.lack) return;
+  const url = ScriptApp.getService().getUrl();
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '［経理］答えが必要なものが ' + (o.whatIs || 0) + ' 件あります',
+    '「これ何？」：' + (o.whatIs || 0) + ' 件\nそろっていないもの（内容・証拠など）がある取引：' + (o.lack || 0) + ' 件\n\n開く：' + url + '\n（数は ' + String(o.at || '').slice(0, 16).replace('T', ' ') + ' 時点）');
+}

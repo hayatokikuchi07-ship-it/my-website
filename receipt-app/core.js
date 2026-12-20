@@ -187,7 +187,9 @@
     categories: ['仕入高', '消耗品費', '車両費', '荷造運賃', '広告宣伝費', '通信費', '支払手数料', '旅費交通費', '会議費', '接待交際費', '修繕費', '水道光熱費', '雑費'],
     defaultRate: '10%',        // レシートに税率の行がないときに仮に置く税率（人が直せる）
     checkInvoiceNo: true,      // 証拠にインボイスの登録番号（T＋13桁）が見つからない行に印を付ける
-    payAccount: { card: '未払金', cash: '現金' },
+    payAccount: { card: '未払金', cash: '現金', emoney: '電子マネー' },
+    // チャージ（Suica・PayPay などへの入金）は経費ではなくお金の移動。使ったときに経費にする（freee の「口座振替」と同じ考え方）
+    transferAccount: '電子マネー',
     allocRestAccount: '事業主貸', // 按分で事業以外になる分の科目（法人なら別の科目に変える）
     exportFormat: 'mf',        // 会計ソフトの取り込み形式：mf / freee / list（一覧）
     staleDays: 40,             // カード明細がこの日数より古いと知らせる
@@ -232,6 +234,8 @@
     dec('cash').forEach(d => res.method.set(d.receipt, { m: '現金', how: '人' }));
     dec('method').forEach(d => res.method.set(d.receipt, { m: d.method, how: '人' }));
     const okNoEv = new Set(dec('noevidence').map(d => d.row));
+    const isTransfer = new Set(dec('transfer').map(d => d.row));
+    rows.forEach(r => { if (ruleFor(S, r.payee).transfer) isTransfer.add(r.id); });
 
     /* 3. 候補づくり：金額が同じで、日付が近いもの */
     const evAll = [
@@ -288,6 +292,7 @@
       if (usedR.has(r.id)) return;
       const c = (cand.get(r.id) || []).filter(x => !usedE.has(x.e.id));
       if (c.length) res.whatIs.push({ kind: 'ambiguous', row: r.id, options: c.map(x => x.e.id), q: '同じ金額の候補が複数あります。どれですか？' });
+      else if (isTransfer.has(r.id)) return;
       else if (r.amount < 0) { if (!okNoEv.has(r.id)) res.whatIs.push({ kind: 'refund', row: r.id, q: '返金です。何の返金ですか？' }); }
       else if (!okNoEv.has(r.id) && !ruleFor(S, r.payee).noEvidence) res.whatIs.push({ kind: 'noevidence', row: r.id, q: 'このカード明細のレシート・明細が見つかりません' });
     });
@@ -348,16 +353,25 @@
       // 税率ごとの金額：レシートから読めたもの → ルール → 既定（仮）
       const rule = ruleFor(S, `${t.payee} ${t.payeeRaw || ''}`);
       t.taxLines = (t.receiptTax || [{ rate: rule.rate || S.defaultRate || '10%', amount: t.amount, tax: null, guessed: true }]).map(x => x.rate === '不明' ? { ...x, rate: rule.rate || S.defaultRate || '10%' } : x);
+      if (t.src && isTransfer.has(t.src.id)) { t.transfer = true; t.category = S.transferAccount || '電子マネー'; t.taxLines = [{ rate: '非課税', amount: t.amount }]; t.content = t.content || 'チャージ（お金の移動）'; }
       Object.assign(t, ov[t.id] || {});
       // 3点（金額・内容・証拠）のそろい具合
       const evRecs = t.evidence.map(id => recBy.get(id)).filter(Boolean);
       t.flags = [];
       if (!t.content) t.flags.push('内容なし');
-      if (!t.evidence.length && !(t.src && t.src.card && (ruleFor(S, t.payeeRaw).noEvidence || okNoEv.has(t.src.id)))) t.flags.push('証拠なし');
+      if (!t.evidence.length && !t.transfer && !(t.src && t.src.card && (ruleFor(S, t.payeeRaw).noEvidence || okNoEv.has(t.src.id)))) t.flags.push('証拠なし');
       if (S.checkInvoiceNo && evRecs.length && !evRecs.some(e => e.ext.tnum)) t.flags.push('T番号なし');
       if (t.taxLines.some(x => x.guessed)) t.flags.push('税率は仮');
       t.status = openIds.has(t.id) ? 'これ何？' : (ov[t.id] && ov[t.id].confirmed ? '確定' : '確認待ち');
     });
+    // 二重の疑い：証拠のないカード明細と、カード明細に結ばれていないレシートが、金額ほぼ同じ・日付が近い
+    const loneCard = tx.filter(t => t.src && t.src.card && !t.evidence.length && !t.transfer);
+    const loneRec = tx.filter(t => t.src && t.src.ext && !/現金/.test(t.method));
+    loneCard.forEach(c => loneRec.forEach(r => {
+      if (r.amount != null && c.amount > 0 && Math.abs(c.amount - r.amount) <= Math.max(1, c.amount * 0.05) && r.date && Math.abs(C.days(c.date, r.date)) <= 7 && (c.amount === r.amount || C.sim(c.payeeRaw, r.payee) >= 0.3)) {
+        c.flags.push('二重かも'); r.flags.push('二重かも'); c.maybeSame = r.id; r.maybeSame = c.id;
+      }
+    }));
     tx.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
 
     return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs) };
@@ -388,6 +402,13 @@
     return s;
   }
   C.ruleFor = ruleFor;
+  // 金額が少しだけ違う候補（ガソリンの確定額・外貨・手数料など）。自動では結ばず、人に見せるだけ。
+  // 幅は Expensify の自動統合の基準（金額の差5%以内・7日以内）をまねた
+  C.nearCandidates = (rows, amount, date, usedRowIds, pct = 5, dayTol = 7) => {
+    if (amount == null) return [];
+    return rows.filter(r => !usedRowIds.has(r.id) && r.amount !== amount && Math.abs(r.amount - amount) <= Math.max(1, Math.abs(amount) * pct / 100) && (!date || Math.abs(C.days(r.date, date)) <= dayTol))
+      .sort((a, b) => Math.abs(a.amount - amount) - Math.abs(b.amount - amount));
+  };
 
   /* ---------- 書き出し ---------- */
   C.toCSV = tx => {
@@ -406,8 +427,8 @@
   // 1取引 → 仕訳の行（税率ごと・按分ごとに分ける）
   C.toEntries = (t, S) => {
     const share = t.allocShare != null ? t.allocShare : (t.alloc ? t.alloc.share : 100);
-    const isCash = /現金/.test(t.method || '');
-    const credit = isCash ? S.payAccount.cash : S.payAccount.card, creditSub = isCash ? '' : (t.method || '');
+    const isCash = /現金/.test(t.method || ''), isEm = /電子マネー|QR/.test(t.method || '');
+    const credit = isCash ? S.payAccount.cash : isEm ? (S.payAccount.emoney || S.transferAccount) : S.payAccount.card, creditSub = isCash || isEm ? '' : (t.method || '');
     const out = [];
     (t.taxLines || [{ rate: S.defaultRate, amount: t.amount }]).forEach(x => {
       const biz = Math.round(x.amount * share / 100), rest = x.amount - biz;

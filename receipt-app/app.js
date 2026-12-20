@@ -14,6 +14,8 @@
 
   /* ---------- 保存と再計算 ---------- */
   async function save() {
+    // 毎朝のお知らせメール（Google版）用に、答えが要る数を一緒に保存する
+    if (R) S.open = { whatIs: R.whatIs.length, lack: R.tx.filter(t => (t.flags || []).length).length, at: now() };
     try { await Store.save(S); }
     catch (e) {
       if (e.message !== 'conflict') { toast('保存できませんでした：' + e.message); throw e; }
@@ -131,6 +133,8 @@
     const linked = new Set([...R.links.values()].map(v => v.row));
     return S.cardRows.filter(r => r.amount === amount && !linked.has(r.id) && (!date || Math.abs(C.days(r.date, date)) <= 40));
   }
+  // 金額が少し違う候補（ガソリンの確定額・外貨など）。人が選んだときだけ結ぶ
+  const nearish = (amount, date) => C.nearCandidates(S.cardRows, amount, date, new Set([...R.links.values()].map(v => v.row))).slice(0, 3);
   function vWhatIs() {
     const W = R.whatIs;
     if (!W.length) return `<div class="done card"><b>✓</b>答える項目はありません</div>`;
@@ -143,9 +147,14 @@
       O('どれでもない（証拠なしにする）', 'noev-once');
     } else if (w.kind === 'noevidence' || w.kind === 'refund') {
       body = evHtml(w.row);
+      // 金額が少し違うレシート（ガソリンの確定額など）が、カード明細と結ばれずに残っていたら候補に出す
+      const cr = rowBy(w.row);
+      R.receipts.filter(x => !R.links.has(x.id) && !R.dup.has(x.id) && x.ext.total != null && C.nearCandidates([cr], x.ext.total, x.ext.date, new Set()).length)
+        .forEach(x => O(`このレシートでは？：${esc(x.ext.date || '')} ${esc(x.ext.store || '')} ${yen(x.ext.total)}（差 ${yen(cr.amount - x.ext.total)}）`, 'link', `data-ev="${esc(x.id)}"`));
       O('📷 レシートを撮る', 'goshoot');
       O('明細だけでOK（今回だけ）', 'noev-once');
       O('このお店は今後も明細だけでOK', 'noev-rule');
+      if (w.kind === 'noevidence') { O('チャージ（Suica・PayPay などへの入金。経費ではない）', 'transfer'); O('このお店は今後もチャージとして扱う', 'transfer-rule'); }
     } else if (w.kind === 'dup') {
       body = '<div class="muted">あとから登録された方：</div>' + evHtml(w.receipt) + '<div class="muted">先に登録された方：</div>' + evHtml(w.of);
       O('同じレシート → 後の方を除外', 'dup');
@@ -154,6 +163,7 @@
       body = evHtml(w.platform);
       const p = platBy(w.platform);
       nearRows(p.total, p.date).forEach(r => O(`カード明細と結ぶ：${esc(r.card)} ${esc(r.date)} ${esc(r.payee)} ${yen(r.amount)}`, 'linkrow', `data-row="${esc(r.id)}"`));
+      nearish(p.total, p.date).forEach(r => O(`金額が少し違う明細と結ぶ：${esc(r.card)} ${esc(r.date)} ${esc(r.payee)} ${yen(r.amount)}（差 ${yen(r.amount - p.total)}）`, 'linkrow', `data-row="${esc(r.id)}"`));
       O('カード以外で払った（ギフト残高など）', 'platother');
     } else {
       const r = recBy(w.receipt);
@@ -161,7 +171,9 @@
       if (w.kind === 'unreadable') body += `<div class="card"><b>読めない所を入れてください</b><label class="f"><span>日付</span><input type="date" id="fx-date" value="${esc(r.ext.date || '')}"></label><label class="f"><span>合計金額</span><input type="number" id="fx-total" value="${r.ext.total == null ? '' : r.ext.total}"></label><label class="f"><span>お店</span><input type="text" id="fx-store" value="${esc(r.ext.store || '')}"></label><button class="btn pri" data-act="fix">これで読み直す</button></div>`;
       else {
         nearRows(r.ext.total, r.ext.date).forEach(c => O(`カード明細と結ぶ：${esc(c.card)} ${esc(c.date)} ${esc(c.payee)} ${yen(c.amount)}`, 'linkrow', `data-row="${esc(c.id)}"`));
+        nearish(r.ext.total, r.ext.date).forEach(c => O(`金額が少し違う明細と結ぶ：${esc(c.card)} ${esc(c.date)} ${esc(c.payee)} ${yen(c.amount)}（差 ${yen(c.amount - r.ext.total)}）`, 'linkrow', `data-row="${esc(c.id)}"`));
         O('現金で払った', 'cash');
+        O('電子マネー・QR決済で払った（Suica・PayPay など）', 'emoney');
         O('カードで払った（明細はまだ）', 'cardwait');
       }
       O('レシートをゴミ箱へ（撮り間違いなど）', 'trashrec');
@@ -181,6 +193,9 @@
     if (act === 'dup') d({ type: 'dup', receipt: w.receipt, of: w.of });
     if (act === 'notdup') d({ type: 'notdup', receipt: w.receipt });
     if (act === 'cash') d({ type: 'cash', receipt: w.receipt });
+    if (act === 'emoney') d({ type: 'method', receipt: w.receipt, method: '電子マネー・QR' });
+    if (act === 'transfer') d({ type: 'transfer', row: w.row });
+    if (act === 'transfer-rule') { const p = rowBy(w.row).payee; S.settings.rules.push({ word: p, business: '', category: '', noEvidence: false, transfer: true }); log('設定', 'ルール追加', '', p + '：チャージ'); d({ type: 'transfer', row: w.row }); }
     if (act === 'cardwait') d({ type: 'method', receipt: w.receipt, method: '翌月明細待ち' });
     if (act === 'platother') d({ type: 'platpay', platform: w.platform, pay: 'カード以外（ギフト残高など）' });
     if (act === 'fix') {
@@ -298,7 +313,7 @@
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}</div>
       <div class="card"><b>カード</b><p class="muted">事業ごとにカードを分けているなら、ここで決めると事業が自動で入ります。</p><table>${s.cards.map((c, i) => `<tr><td>${esc(c.name)}</td><td><select data-cardbiz="${i}"><option value="">（決めない）</option>${s.businesses.map(b => `<option ${b === c.business ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td class="muted">明細を取り込むと出ます</td></tr>'}</table></div>
-      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
+      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}${r.transfer ? 'チャージ' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
         <div class="row" style="margin-top:8px"><input type="text" id="rw" placeholder="言葉（例：コメリ）" style="flex:2"><select id="rb" style="flex:1"><option value="">事業</option>${s.businesses.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rc" style="flex:1"><option value="">区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rr" style="flex:1"><option value="">税率</option>${RATES.map(r => `<option>${r}</option>`).join('')}</select><button class="btn sm" data-addrule>追加</button></div></div>
       <div class="card"><b>按分（期間で切り替え）</b><p class="muted">例：雪で閉める時期は自宅兼事務所の割合、営業中は別の割合。</p><table><tr><th>区分</th><th>期間</th><th>割合</th><th>名前</th><th></th></tr>${s.alloc.map((a, i) => `<tr><td>${esc(a.category || 'すべて')}</td><td>${esc(a.from)}〜${esc(a.to)}</td><td>${a.share}%</td><td>${esc(a.label)}</td><td><button class="btn sm" data-delalloc="${i}">消す</button></td></tr>`).join('')}</table>
         <div class="row" style="margin-top:8px"><select id="ac" style="flex:1"><option value="">すべての区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><input type="text" id="af" placeholder="開始 11-01" style="flex:1"><input type="text" id="at" placeholder="終了 04-30" style="flex:1"><input type="number" id="as" placeholder="%" style="flex:1"><input type="text" id="al" placeholder="名前（冬季など）" style="flex:2"><button class="btn sm" data-addalloc>追加</button></div></div>
@@ -308,6 +323,8 @@
         <label class="f"><span>レシートから税率が読めないときの税率（仮として入れる）</span><select data-str="defaultRate">${RATES.map(r => `<option ${r === s.defaultRate ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
         <label class="f"><span>カードで払ったときの相手の科目</span><input type="text" data-path="payAccount.card" value="${esc(s.payAccount.card)}"></label>
         <label class="f"><span>現金で払ったときの相手の科目</span><input type="text" data-path="payAccount.cash" value="${esc(s.payAccount.cash)}"></label>
+        <label class="f"><span>電子マネー・QRで払ったときの相手の科目</span><input type="text" data-path="payAccount.emoney" value="${esc(s.payAccount.emoney || '')}"></label>
+        <label class="f"><span>チャージ（お金の移動）の科目</span><input type="text" data-str="transferAccount" value="${esc(s.transferAccount || '')}"></label>
         <label class="f"><span>按分の残り（事業でない分）の科目</span><input type="text" data-str="allocRestAccount" value="${esc(s.allocRestAccount)}"></label>
         <label class="f"><input type="checkbox" data-bool="checkInvoiceNo" ${s.checkInvoiceNo ? 'checked' : ''}> 証拠に登録番号（T＋13桁）がないとき「T番号なし」の印を付ける</label>
         <label class="f"><span>カード明細が何日より古いと知らせるか</span><input type="number" data-num="staleDays" value="${s.staleDays || 40}"></label></div>
