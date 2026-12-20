@@ -73,7 +73,7 @@
     $('#who').innerHTML = S.settings.users.map(u => `<option ${u === S.settings.user ? 'selected' : ''}>${esc(u)}</option>`).join('');
     const n = R.whatIs.length;
     const tabs = [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', 'これ何？'], ['list', '≡', '一覧'], ['more', '⋯', 'その他']];
-    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
   }
   const inMonth = t => month === 'all' || (t.date || '').startsWith(month);
 
@@ -96,6 +96,7 @@
       <div class="tile ok" data-go="list" data-f="conf"><div class="n">${conf}</div><div class="l">確定</div></div>
       <div class="tile"><div class="n">${tx.length}</div><div class="l">取引 合計 ${yen(total)}</div></div></div>
     <div class="card"><b>自動でひも付いた割合</b><div class="bar"><i style="width:${tx.length ? Math.round(auto / tx.length * 100) : 0}%"></i></div><div class="muted">自動 ${auto} 件 ・ 人が結んだ ${human} 件 ・ 証拠なし／未決 ${tx.length - auto - human} 件</div></div>
+    ${(lack['内容なし'] || 0) >= 10 ? `<div class="card"><b>内容が空の明細が ${lack['内容なし']} 件あります</b><p class="muted">溜まった分は、お店ごとにまとめて答えると早く終わります。</p><button class="btn sm pri" data-go="stores">お店ごとにまとめて答える</button></div>` : ''}
     ${Object.keys(lack).length ? `<div class="card"><b>そろっていないもの（内容・金額・証拠）</b><div class="chips">${Object.entries(lack).map(([k, v]) => `<button class="chip" data-go="list" data-f="lack:${esc(k)}">${esc(k)} ${v}</button>`).join('')}</div></div>` : ''}
     <div class="card"><b>事業ごとの金額</b><table>${Object.entries(biz).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${yen(v)}</td></tr>`).join('')}</table></div>
     <div class="row"><button class="btn pri" data-go="whatis" ${wi ? '' : 'disabled'}>これ何？に答える</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
@@ -106,6 +107,14 @@
     const mine = S.receipts.slice().sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at))).slice(0, 12);
     return `<h2>レシートを撮る</h2>
     <label class="f"><span>何に使った？（一言。あとからでも入れられます）</span><input type="text" id="memo" placeholder="例：山荘の灯油、ガイドの下見の昼食"></label>
+    <details class="card"><summary>何を撮る？ 何を書く？</summary>
+      <table><tr><th>場面</th><th>撮るもの</th><th>一言の例</th></tr>
+      <tr><td>お店（紙）</td><td>レシート全体（合計・日付・店名・登録番号が写るように）</td><td>山荘の除雪用スコップ</td></tr>
+      <tr><td>飲食</td><td>レシート</td><td><b>誰と・何人・何のため</b>：○○社 山田さんと2人、ツアーの打合せ</td></tr>
+      <tr><td>ネットで買った</td><td>サイトの「領収書」PDF か、注文確認メール。無ければ<b>日付・金額・店名・品名が全部写る画面</b></td><td>物販の仕入（手ぬぐい50枚）</td></tr>
+      <tr><td>毎月同じ（サブスク等）</td><td>請求書・請求メール</td><td>1回目だけ。2回目からは「お店ごとにまとめて答える」で自動</td></tr>
+      <tr><td>私用で使った</td><td>撮らなくてよい</td><td>「私用」と一言だけ</td></tr></table>
+      <p class="muted">レシートに「お食事代として」と書いてあっても、飲食は<b>誰と・何人</b>が別に要ります。</p></details>
     <label class="btn pri big">📷 撮る・選ぶ（何枚でも）<input id="cam" type="file" accept="image/*" capture="environment" multiple hidden></label>
     <p class="muted">撮ったら終わりです。仕分けはしなくて大丈夫です。紙のレシートは、撮ったあとも捨てずに箱に保管してください。ネットの買い物は、領収書の画面（スクリーンショット）を同じように入れてください。</p>
     <details class="card"><summary>レシートの文字を貼り付ける（試用・電子レシート用）</summary><textarea id="ocr" placeholder="レシートの文字をそのまま貼り付け"></textarea><button class="btn" data-addtext>追加</button></details>
@@ -264,9 +273,23 @@
   const taxRow = x => `<div class="row taxrow"><select style="flex:1">${RATES.map(r => `<option ${r === x.rate ? 'selected' : ''}>${r}</option>`).join('')}</select><input type="number" style="flex:2" value="${x.amount}"><button class="btn sm" data-deltax>×</button></div>`;
   function setOv(t, k, val) { S.overrides[t.id] = S.overrides[t.id] || {}; log(t.id, k, S.overrides[t.id][k] != null ? S.overrides[t.id][k] : t[k], val); S.overrides[t.id][k] = val; }
 
+  /* ---------- お店ごとにまとめて答える（溜まった分を片付ける） ----------
+   * 1行ずつ聞かず、お店ごとに1回だけ答える。答えはルールになり、過去の分にも、これからの分にも当たる（MF の自動仕訳ルール・Ramp のお店ごとのメモと同じ） */
+  function vStores() {
+    const g = new Map();
+    R.tx.filter(t => t.src && t.src.card && !t.transfer).forEach(t => { const k = C.normName(t.payeeRaw); const x = g.get(k) || { raw: t.payeeRaw, n: 0, sum: 0, lack: 0, ex: t }; x.n++; x.sum += t.amount; if (!t.content) x.lack++; g.set(k, x); });
+    const list = [...g.values()].filter(x => x.lack).sort((a, b) => b.lack - a.lack || b.sum - a.sum);
+    const s = S.settings, opt = (l, v) => `<option value="">${v}</option>` + l.map(b => `<option>${esc(b)}</option>`).join('');
+    return `<h2>お店ごとにまとめて答える</h2><p class="muted">溜まった明細は、1行ずつではなく、お店ごとに1回だけ答えます。答えは「ルール」になり、過去の分にもこれからの分にも当たります。お店によって中身が毎回違うもの（Amazon・飲食店など）は空けておけば、1件ずつ聞きます。</p>
+      <p class="muted">答えが要るお店：${list.length} 軒（明細 ${list.reduce((a, x) => a + x.lack, 0)} 行）</p>
+      ${list.map((x, i) => `<div class="card" data-store="${i}"><b>${esc(x.raw)}</b> <span class="muted">内容が空 ${x.lack}件 / 全${x.n}件 ・ ${yen(x.sum)}</span>${x.lack < x.n ? '<div class="muted" style="color:#b45309">中身が毎回違うお店かもしれません（ほかの明細には別の内容が入っています）。その場合は空けておいてください。</div>' : ''}
+        <div class="row"><input type="text" class="st-memo" placeholder="内容（例：灯油、会計ソフト代）" style="flex:2"><select class="st-biz" style="flex:1">${opt(s.businesses, '事業')}</select><select class="st-cat" style="flex:1">${opt(s.categories, '区分')}</select></div>
+        <div class="row"><label class="muted"><input type="checkbox" class="st-noev"> レシートは無くてよい（サブスク・ETC など）</label><button class="btn sm pri" data-storesave="${i}" data-word="${esc(x.raw)}">このお店は全部これ</button></div></div>`).join('') || '<div class="done card"><b>✓</b>答えが要るお店はありません</div>'}`;
+  }
+
   /* ---------- その他：取り込み・設定・ゴミ箱 ---------- */
   function vMore() {
-    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
+    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="stores">お店ごとにまとめて答える（溜まった分）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
       <p class="muted" style="margin-top:16px">保存先：${esc(Store.name)}</p>`;
   }
   function vImport() {
@@ -314,7 +337,7 @@
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}</div>
       <div class="card"><b>カード</b><p class="muted">事業ごとにカードを分けているなら、ここで決めると事業が自動で入ります。</p><table>${s.cards.map((c, i) => `<tr><td>${esc(c.name)}</td><td><select data-cardbiz="${i}"><option value="">（決めない）</option>${s.businesses.map(b => `<option ${b === c.business ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td class="muted">明細を取り込むと出ます</td></tr>'}</table></div>
-      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}${r.transfer ? 'チャージ' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
+      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}${r.memo ? '<br><span class="muted">内容：' + esc(r.memo) + '</span>' : ''}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}${r.transfer ? 'チャージ' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
         <div class="row" style="margin-top:8px"><input type="text" id="rw" placeholder="言葉（例：コメリ）" style="flex:2"><select id="rb" style="flex:1"><option value="">事業</option>${s.businesses.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rc" style="flex:1"><option value="">区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rr" style="flex:1"><option value="">税率</option>${RATES.map(r => `<option>${r}</option>`).join('')}</select><button class="btn sm" data-addrule>追加</button></div></div>
       <div class="card"><b>按分（期間で切り替え）</b><p class="muted">例：雪で閉める時期は自宅兼事務所の割合、営業中は別の割合。</p><table><tr><th>区分</th><th>期間</th><th>割合</th><th>名前</th><th></th></tr>${s.alloc.map((a, i) => `<tr><td>${esc(a.category || 'すべて')}</td><td>${esc(a.from)}〜${esc(a.to)}</td><td>${a.share}%</td><td>${esc(a.label)}</td><td><button class="btn sm" data-delalloc="${i}">消す</button></td></tr>`).join('')}</table>
         <div class="row" style="margin-top:8px"><select id="ac" style="flex:1"><option value="">すべての区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><input type="text" id="af" placeholder="開始 11-01" style="flex:1"><input type="text" id="at" placeholder="終了 04-30" style="flex:1"><input type="number" id="as" placeholder="%" style="flex:1"><input type="text" id="al" placeholder="名前（冬季など）" style="flex:2"><button class="btn sm" data-addalloc>追加</button></div></div>
@@ -399,7 +422,7 @@
   /* ---------- 描画とイベント ---------- */
   function render() {
     renderHeader();
-    const V = { home: vHome, shoot: vShoot, whatis: vWhatIs, list: vList, more: vMore, import: vImport, settings: vSettings, trash: vTrash, historyall: vHistoryAll };
+    const V = { stores: vStores, home: vHome, shoot: vShoot, whatis: vWhatIs, list: vList, more: vMore, import: vImport, settings: vSettings, trash: vTrash, historyall: vHistoryAll };
     $('#main').innerHTML = V[view]();
     loadPhotos($('#main'));
   }
@@ -418,6 +441,12 @@
     if ('confirmall' in ds) { const tx = R.tx.filter(inMonth).filter(x => x.status === '確認待ち'); if (!(await ask(`${tx.length}件を確定します`))) return; tx.forEach(x => setOv(x, 'confirmed', true)); return commit('確定しました'); }
     if (ds.trashimp) return trash('import', ds.trashimp);
     if (ds.restore != null) return restore(+ds.restore);
+    if (ds.storesave != null) {
+      const c = t.closest('[data-store]'), r = { word: ds.word, memo: c.querySelector('.st-memo').value.trim(), business: c.querySelector('.st-biz').value, category: c.querySelector('.st-cat').value, noEvidence: c.querySelector('.st-noev').checked };
+      if (!r.memo && !r.business && !r.category && !r.noEvidence) return note('内容・事業・区分のどれかを入れてください');
+      const old = C.ruleFor(S.settings, ds.word); ['business', 'category', 'rate', 'memo'].forEach(k => { if (!r[k] && old[k]) r[k] = old[k]; }); if (old.noEvidence) r.noEvidence = true;
+      S.settings.rules.push(r); log('設定', 'お店ごとのルール', '', JSON.stringify(r)); return commit(`${ds.word} の分をまとめて決めました`);
+    }
     if ('emptytrash' in ds) return emptyTrash();
     if (ds.delrule != null) { const [r] = S.settings.rules.splice(+ds.delrule, 1); log('設定', 'ルール削除', r.word, ''); return commit(); }
     if ('addrule' in ds) { const w = $('#rw').value.trim(); if (!w) return; S.settings.rules.push({ word: w, business: $('#rb').value, category: $('#rc').value, rate: $('#rr').value, noEvidence: false }); log('設定', 'ルール追加', '', w); return commit('ルールを追加しました'); }

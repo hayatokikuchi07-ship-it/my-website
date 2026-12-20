@@ -39,7 +39,7 @@ vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../
   out.storeName = await page.evaluate(() => Store.name);
   out.user = await page.locator('#who').inputValue();
   // テキストでレシートを1枚追加 → 保存される
-  await page.click('nav button[data-v=shoot]'); await page.click('summary');
+  await page.click('nav button[data-v=shoot]'); await page.click('summary:has-text("貼り付け")');
   await page.fill('#ocr', 'コメリ 白馬店\n2026/12/01\n軍手 ¥298\n合計 ¥298\nお預り ¥500\nお釣り ¥202'); await page.click('[data-addtext]'); await page.waitForTimeout(300);
   let st = JSON.parse(ctx.loadState()); out.savedReceipts = st.receipts.length; out.rev1 = st.rev;
   // 写真
@@ -51,11 +51,11 @@ vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../
   out.photosInDrive = [...files.values()].filter(f => f.name.endsWith('.jpg') && !f.trashed).length;
   // 別の人が先に保存 → こちらの保存はぶつかって、最新を読み直す
   st = JSON.parse(ctx.loadState()); st.settings.businesses.push('別の人が足した事業'); ctx.saveState(JSON.stringify(st), st.rev);
-  await page.click('nav button[data-v=shoot]'); await page.click('summary'); await page.fill('#ocr', 'ローソン\n2026/12/02\n合計 ¥500\nクレジット ¥500'); await page.click('[data-addtext]'); await page.waitForTimeout(400);
+  await page.click('nav button[data-v=shoot]'); await page.click('summary:has-text("貼り付け")'); await page.fill('#ocr', 'ローソン\n2026/12/02\n合計 ¥500\nクレジット ¥500'); await page.click('[data-addtext]'); await page.waitForTimeout(400);
   out.conflictToast = await page.locator('.toast').allInnerTexts();
   st = JSON.parse(ctx.loadState()); out.otherPersonsChangeKept = st.settings.businesses.includes('別の人が足した事業');
   // やり直すと保存できる
-  await page.click('nav button[data-v=shoot]'); await page.click('summary'); await page.fill('#ocr', 'ローソン\n2026/12/02\n合計 ¥500\nクレジット ¥500'); await page.click('[data-addtext]'); await page.waitForTimeout(400);
+  await page.click('nav button[data-v=shoot]'); await page.click('summary:has-text("貼り付け")'); await page.fill('#ocr', 'ローソン\n2026/12/02\n合計 ¥500\nクレジット ¥500'); await page.click('[data-addtext]'); await page.waitForTimeout(400);
   st = JSON.parse(ctx.loadState()); out.afterRetryReceipts = st.receipts.length; out.otherStillKept = st.settings.businesses.includes('別の人が足した事業');
   // 写真をゴミ箱 → 空にする → ドライブのゴミ箱へ
   const photoRec = st.receipts.find(r => r.photo);

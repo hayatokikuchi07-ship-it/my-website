@@ -208,7 +208,7 @@
     exportFormat: 'mf',        // 会計ソフトの取り込み形式：mf / freee / list（一覧）
     staleDays: 40,             // カード明細がこの日数より古いと知らせる
     cards: [],                 // {name, business}
-    rules: [],                 // {word, business, category, noEvidence}
+    rules: [],                 // {word, business, category, memo(内容), rate, noEvidence, transfer}
     alloc: [],                 // {category, from:'MM-DD', to:'MM-DD', share:% , label}
     tolDays: 5, platformTolDays: 10,
     users: ['本人', 'ディレクター'], user: '本人'
@@ -369,6 +369,8 @@
     const openIds = new Set(res.whatIs.flatMap(w => [w.row && 'T:' + w.row, w.receipt && 'T:' + w.receipt, w.platform && 'T:' + w.platform, ...(w.options || []).map(o => 'T:' + o)]).filter(Boolean));
     tx.forEach(t => {
       classify(t);
+      // お店ごとのルールに「内容」があれば、内容が空の取引に入れる（Ramp の「このお店は今後も同じメモ」と同じ）
+      { const r0 = ruleFor(S, `${t.payee} ${t.payeeRaw || ''}`); if (!t.content && r0.memo) { t.content = r0.memo; t.contentBy = `ルール「${r0.word}」`; } }
       t.alloc = allocFor(S, t.category, t.date);
       // 税率ごとの金額：レシートから読めたもの → ルール → 既定（仮）
       const rule = ruleFor(S, `${t.payee} ${t.payeeRaw || ''}`);
@@ -399,8 +401,10 @@
 
   function ruleFor(S, text) {
     const n = C.normName(text);
-    for (const r of S.rules || []) if (r.word && n.includes(C.normName(r.word))) return r;
-    return {};
+    // 当てはまるルールが複数あるときは、言葉が長い（細かい）方を優先。同じ長さなら後から作った方（MF の優先度の考え方をまねた）
+    let best = null, bl = -1;
+    for (const r of S.rules || []) { const w = r.word && C.normName(r.word); if (w && n.includes(w) && w.length >= bl) { best = r; bl = w.length; } }
+    return best || {};
   }
   function allocFor(S, cat, date) {
     if (!date) return null;

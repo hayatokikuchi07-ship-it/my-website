@@ -10,7 +10,7 @@ const { chromium } = require('playwright'), path = require('path');
   out.staleAlarm = await p.locator('text=明細が古いカードがあります').count();
   out.lackChips = await p.locator('text=そろっていないもの').count();
   // 撮るときの一言
-  await p.click('nav button[data-v=shoot]'); await p.fill('#memo', 'ガイド下見の昼食'); await p.click('summary');
+  await p.click('nav button[data-v=shoot]'); await p.fill('#memo', 'ガイド下見の昼食'); await p.click('summary:has-text("貼り付け")');
   await p.fill('#ocr', 'そば処 白樺\n2026/12/05\nざるそば ¥1,100\n合計 ¥1,100\n(10%対象 ¥1,100)\nお預り ¥2,000\nお釣り ¥900'); await p.click('[data-addtext]'); await p.waitForTimeout(300);
   await p.click('nav button[data-v=list]'); await p.fill('#search', '白樺'); await p.waitForTimeout(200);
   out.memoShown = await p.locator('.list .it').first().innerText();
