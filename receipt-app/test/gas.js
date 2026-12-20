@@ -13,10 +13,13 @@ const mkFolder = (name, parent) => { const d = mkFile(name, null, 'folder', pare
 let shared = true; const props = {};
 const ctx = { Logger: { log: () => { } }, JSON, String, Error,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
-  DriveApp: { createFolder: n => mkFolder(n, null), getFolderById: id => { if (!shared) throw new Error('denied'); return files.get(id); } },
+  DriveApp: { createFolder: n => mkFolder(n, null), getFolderById: id => { if (!shared) throw new Error('denied'); return files.get(id); }, getFileById: id => files.get(id) },
+  // 文字認識の模型：写真を Google ドキュメントにすると、決まった文字が読める
+  Drive: { Files: { insert: (meta, blob, opt) => { const d = mkFile(meta.title, 'ENEOS 白馬SS\n2026/12/03\n灯油 ¥4,400\n合計 ¥4,400\nクレジット ¥4,400', 'doc', meta.parents[0].id); d.ocr = opt; return { id: d.id }; } } },
+  DocumentApp: { openById: id => ({ getBody: () => ({ getText: () => files.get(id).data }) }) },
   LockService: { getScriptLock: () => ({ waitLock: () => { }, releaseLock: () => { } }) },
   Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
-  Utilities: { newBlob: (bytes, type, name) => ({ data: Buffer.from(bytes).toString('binary'), type, name }), base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64') } };
+  Utilities: { newBlob: (bytes, type, name) => ({ data: Buffer.from(bytes).toString('binary'), type, name }), base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), formatDate: (d) => d.toISOString().slice(0, 10) } };
 vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../gas/Code.gs'), 'utf8'), ctx);
 (async () => {
   const out = {};
@@ -40,6 +43,8 @@ vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../
   // 写真
   await page.setInputFiles('#cam', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
   await page.waitForTimeout(800);
+  st = JSON.parse(ctx.loadState()); out.ocrText = (st.receipts.find(r => r.photo) || {}).text; out.ocrTmpTrashed = [...files.values()].filter(f => f.type === 'doc').every(f => f.trashed);
+  out.backups = [...files.values()].filter(f => /^state-\d{4}-\d\d-\d\d\.json$/.test(f.name)).length;
   out.photosInDrive = [...files.values()].filter(f => f.name.endsWith('.jpg') && !f.trashed).length;
   // 別の人が先に保存 → こちらの保存はぶつかって、最新を読み直す
   st = JSON.parse(ctx.loadState()); st.settings.businesses.push('別の人が足した事業'); ctx.saveState(JSON.stringify(st), st.rev);

@@ -47,6 +47,7 @@ function saveState(json, baseRev) {
     const st = JSON.parse(json); st.rev = curRev + 1;
     const out = JSON.stringify(st), dir = folder_(), f = file_(dir, 'state.json');
     if (f) f.setContent(out); else dir.createFile('state.json', out, 'application/json');
+    backup_(out);
     return JSON.stringify({ rev: st.rev });
   } finally { lock.releaseLock(); }
 }
@@ -63,3 +64,27 @@ function getPhoto(id) {
 }
 // ゴミ箱を空にしたとき：写真はドライブのゴミ箱へ（ドライブ側で30日後に消える）
 function dropPhotos(ids) { const d = sub_('photos'); ids.forEach(function (id) { const f = file_(d, id + '.jpg'); if (f) f.setTrashed(true); }); return true; }
+
+/**
+ * 1日1回の控え：その日に最初に保存したときの中身を backups/state-YYYY-MM-DD.json に残す。
+ * 誤操作で中身が壊れても、前の日の状態に戻せる。（控えは消さない。容量が気になったら手で整理）
+ */
+function backup_(json) {
+  const day = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+  const dir = sub_('backups'), name = 'state-' + day + '.json';
+  if (!file_(dir, name)) dir.createFile(name, json, 'application/json');
+}
+
+/**
+ * 写真の文字を読む（ドライブの文字認識を使う。外部のAIには送らない）。
+ * 必要なもの：エディタの「サービス」で Drive API（v2）を追加しておくこと（appsscript.json に記載済み）。
+ * 一時的に Google ドキュメントを作って文字を取り出し、すぐゴミ箱へ移す。
+ * ※まだ実物の Google 環境では試していない。
+ */
+function ocrPhoto(id) {
+  const f = file_(sub_('photos'), id + '.jpg'); if (!f) return '';
+  const tmp = Drive.Files.insert({ title: 'ocr-' + id, mimeType: 'application/vnd.google-apps.document', parents: [{ id: sub_('ocr-tmp').getId() }] },
+    f.getBlob(), { ocr: true, ocrLanguage: 'ja' });
+  try { return DocumentApp.openById(tmp.id).getBody().getText(); }
+  finally { DriveApp.getFileById(tmp.id).setTrashed(true); }
+}

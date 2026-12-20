@@ -35,7 +35,8 @@
       whoami: () => call('whoami'),
       putPhoto: (id, dataUrl) => call('putPhoto', id, dataUrl),
       getPhoto: id => call('getPhoto', id),
-      dropPhotos: ids => call('dropPhotos', ids)
+      dropPhotos: ids => call('dropPhotos', ids),
+      ocr: id => call('ocrPhoto', id)
     };
   };
   // IndexedDB が使えない環境では、開いている間だけメモリに置く

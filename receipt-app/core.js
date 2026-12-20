@@ -85,9 +85,38 @@
     out.store = lines.find(l => !NOT_STORE.test(l) && !C.parseDate(l) && /[ぁ-んァ-ヶ一-龠A-Za-z]{2}/.test(l) && !/[¥]\s*\d|\d{3,}/.test(l)) || null;
     out.items = lines.filter(l => !/レジ|責|No\.|単価|@|^\s*¥|x\s*\d+点|TEL|電話|〒|\d{2,4}-\d{2,4}-\d{3,4}|T\d{13}|登録番号/i.test(l) && /[¥]\s*[\d,]+|[\d,]{3,}\s*$/.test(l) && !SKIP_TOTAL.test(l) && !TOTAL_KEYS.some(k => l.includes(k)) && !C.parseDate(l)).slice(0, 6)
       .map(l => l.replace(/[¥]?\s*[\d,]+\s*円?\s*$/, '').trim()).filter(x => x && !/^\d/.test(x));
+    out.taxLines = C.readTaxLines(lines, out.total, /非課税/.test(all));
     if (!out.date) out.problems.push('日付が読めない');
     if (out.total == null) out.problems.push('合計が読めない');
     return out;
+  };
+
+  /* ---------- 税率ごとの金額（レシートの「8%対象」「10%対象」の行） ---------- */
+  // 返す形：[{rate:'10%'|'8%'|'非課税', amount:税込金額, tax:消費税額|null}]。読めなければ null。
+  C.readTaxLines = (lines, total, hasExempt) => {
+    const found = [];
+    lines.forEach(l => {
+      const m = l.match(/(10|8)\s*%\s*(?:対象|課税|タイプ|税率対象)/); if (!m) return;
+      const rest = l.slice(l.indexOf(m[0]) + m[0].length);
+      const nums = C.num(rest); if (!nums.length) return;
+      const tm = rest.match(/(?:内消費税|消費税|税)[^\d-]*([\d,]+)/);
+      found.push({ rate: m[1] + '%', amount: nums[0], tax: tm ? +tm[1].replace(/,/g, '') : null });
+    });
+    // 「消費税(10%) ¥398」のように税率が1つだけ書かれた外税のレシート
+    if (!found.length && total != null) {
+      const ts = lines.map(l => l.match(/消費税\s*[(（]?\s*(10|8)\s*%/)).filter(Boolean);
+      if (ts.length === 1) return [{ rate: ts[0][1] + '%', amount: total, tax: null }];
+    }
+    if (!found.length || total == null) return null;
+    let sum = found.reduce((a, x) => a + x.amount, 0);
+    // 外税（税抜の金額が書かれている）なら、税を足して税込にそろえる
+    const sumIn = found.reduce((a, x) => a + x.amount + (x.tax || 0), 0);
+    if (sum !== total && sumIn <= total && found.every(x => x.tax != null)) { found.forEach(x => { x.amount += x.tax; }); sum = sumIn; }
+    if (sum === total) return found;
+    if (sum < total && hasExempt) return found.concat({ rate: '非課税', amount: total - sum, tax: 0 });
+    // 一部の税率の行しか読めなかった：残りは「不明（仮）」として人に見せる
+    if (sum < total) return found.concat({ rate: '不明', amount: total - sum, tax: null, guessed: true });
+    return null;
   };
 
   /* ---------- CSV ---------- */
@@ -154,7 +183,14 @@
   /* ---------- 既定の設定（全部、画面から変えられる） ---------- */
   C.defaultSettings = () => ({
     businesses: ['事業A', '事業B'],
-    categories: ['仕入', '消耗品', '燃料', '運賃・送料', '広告', '通信・ソフト', '交通', '会議・飲食', '修繕', 'その他'],
+    // 区分＝勘定科目の名前。会計ソフトの科目名に合わせて書き換える
+    categories: ['仕入高', '消耗品費', '車両費', '荷造運賃', '広告宣伝費', '通信費', '支払手数料', '旅費交通費', '会議費', '接待交際費', '修繕費', '水道光熱費', '雑費'],
+    defaultRate: '10%',        // レシートに税率の行がないときに仮に置く税率（人が直せる）
+    checkInvoiceNo: true,      // 証拠にインボイスの登録番号（T＋13桁）が見つからない行に印を付ける
+    payAccount: { card: '未払金', cash: '現金' },
+    allocRestAccount: '事業主貸', // 按分で事業以外になる分の科目（法人なら別の科目に変える）
+    exportFormat: 'mf',        // 会計ソフトの取り込み形式：mf / freee / list（一覧）
+    staleDays: 40,             // カード明細がこの日数より古いと知らせる
     cards: [],                 // {name, business}
     rules: [],                 // {word, business, category, noEvidence}
     alloc: [],                 // {category, from:'MM-DD', to:'MM-DD', share:% , label}
@@ -289,19 +325,19 @@
       const ev = (res.link.get(r.id) || []).map(id => recBy.get(id) || platBy.get(id)).filter(Boolean);
       const rec = ev.find(e => e.ext), pl = ev.find(e => e.items);
       const t = { id: 'T:' + r.id, date: r.date, payee: rec ? (rec.ext.store || r.payee) : r.payee, payeeRaw: r.payee, amount: r.amount, method: r.card,
-        content: [...(pl ? pl.items : []), ...(rec ? rec.ext.items : [])].slice(0, 4).join(' / '), evidence: ev.map(e => e.id), link: ev.length ? res.linkBy.get(ev[0].id).how : '', src: r };
+        content: [rec && rec.memo, ...(pl ? pl.items : []), ...(rec ? rec.ext.items : [])].filter(Boolean).slice(0, 4).join(' / '), receiptTax: rec && rec.ext.total === r.amount ? rec.ext.taxLines : null, evidence: ev.map(e => e.id), link: ev.length ? res.linkBy.get(ev[0].id).how : '', src: r };
       tx.push(t);
     });
     recs.forEach(r => {
       if (res.dupOf.has(r.id) || res.linkBy.has(r.id)) return;
       const m = res.method.get(r.id);
-      tx.push({ id: 'T:' + r.id, date: r.ext.date, payee: r.ext.store || '', amount: r.ext.total, method: m ? m.m : '未定', content: r.ext.items.slice(0, 4).join(' / '), evidence: [r.id], link: m ? m.how : '', src: r });
+      tx.push({ id: 'T:' + r.id, date: r.ext.date, payee: r.ext.store || '', amount: r.ext.total, method: m ? m.m : '未定', content: [r.memo, ...r.ext.items].filter(Boolean).slice(0, 4).join(' / '), receiptTax: r.ext.taxLines, evidence: [r.id], link: m ? m.how : '', src: r });
     });
     // 現金とカードの併用：カード明細に載らない現金の分を別の行にする
     recs.forEach(r => {
       const l = res.linkBy.get(r.id); if (!l || r.ext.cardAmount == null || r.ext.total == null) return;
       const row = rows.find(x => x.id === l.row); if (!row || row.amount !== r.ext.cardAmount) return;
-      tx.push({ id: 'T:' + r.id + '#現金分', date: r.ext.date, payee: r.ext.store || '', amount: r.ext.total - r.ext.cardAmount, method: '現金（カードと併用）', content: r.ext.items.slice(0, 4).join(' / '), evidence: [r.id], link: '自動（併用の残り）', src: r });
+      tx.push({ id: 'T:' + r.id + '#現金分', date: r.ext.date, payee: r.ext.store || '', amount: r.ext.total - r.ext.cardAmount, method: '現金（カードと併用）', content: [r.memo, ...r.ext.items].filter(Boolean).slice(0, 4).join(' / '), evidence: [r.id], link: '自動（併用の残り）', src: r });
     });
     plats.filter(p => /ギフト|残高|ポイント/.test(p.pay || '') && !res.linkBy.has(p.id)).forEach(p =>
       tx.push({ id: 'T:' + p.id, date: p.date, payee: p.platform, amount: p.total, method: p.pay, content: p.items.slice(0, 4).join(' / '), evidence: [p.id], link: '支払い方法の列', src: p }));
@@ -309,7 +345,17 @@
     tx.forEach(t => {
       classify(t);
       t.alloc = allocFor(S, t.category, t.date);
+      // 税率ごとの金額：レシートから読めたもの → ルール → 既定（仮）
+      const rule = ruleFor(S, `${t.payee} ${t.payeeRaw || ''}`);
+      t.taxLines = (t.receiptTax || [{ rate: rule.rate || S.defaultRate || '10%', amount: t.amount, tax: null, guessed: true }]).map(x => x.rate === '不明' ? { ...x, rate: rule.rate || S.defaultRate || '10%' } : x);
       Object.assign(t, ov[t.id] || {});
+      // 3点（金額・内容・証拠）のそろい具合
+      const evRecs = t.evidence.map(id => recBy.get(id)).filter(Boolean);
+      t.flags = [];
+      if (!t.content) t.flags.push('内容なし');
+      if (!t.evidence.length && !(t.src && t.src.card && (ruleFor(S, t.payeeRaw).noEvidence || okNoEv.has(t.src.id)))) t.flags.push('証拠なし');
+      if (S.checkInvoiceNo && evRecs.length && !evRecs.some(e => e.ext.tnum)) t.flags.push('T番号なし');
+      if (t.taxLines.some(x => x.guessed)) t.flags.push('税率は仮');
       t.status = openIds.has(t.id) ? 'これ何？' : (ov[t.id] && ov[t.id].confirmed ? '確定' : '確認待ち');
     });
     tx.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
@@ -345,10 +391,58 @@
 
   /* ---------- 書き出し ---------- */
   C.toCSV = tx => {
-    const h = ['ID', '日付', '支払先', '金額', '支払い方法', '内容', '事業', '区分', '按分', '状態', '証拠', 'メモ'];
+    const h = ['ID', '日付', '支払先', '金額', '支払い方法', '内容', '事業', '区分', '按分', '税率ごとの金額', '状態', '足りないもの', '証拠', 'メモ'];
     const esc = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    return '\uFEFF' + [h, ...tx.map(t => [t.id, t.date, t.payee, t.amount, t.method, t.content, t.business, t.category, t.alloc ? `${t.alloc.share}% ${t.alloc.label}` : '', t.status, t.evidence.join(' '), t.memo || ''])].map(r => r.map(esc).join(',')).join('\r\n');
+    return '\uFEFF' + [h, ...tx.map(t => [t.id, t.date, t.payee, t.amount, t.method, t.content, t.business, t.category, t.allocShare != null ? `${t.allocShare}%` : t.alloc ? `${t.alloc.share}% ${t.alloc.label}` : '', (t.taxLines || []).map(x => `${x.rate}:${x.amount}${x.guessed ? '(仮)' : ''}`).join(' '), t.status, (t.flags || []).join(' '), t.evidence.join(' '), t.memo || ''])].map(r => r.map(esc).join(',')).join('\r\n');
   };
+
+  /* ---------- 会計ソフトに取り込む形で書き出す ----------
+   * 形式はここ（FORMATS）だけに書く。先方のソフトが決まったら、ここだけ直せばよい。
+   * ※列の名前と税区分の名前は、各社のヘルプの記載をもとにした仮のもの。実物のサンプルで要確認。 */
+  const TAXNAME = {
+    mf: { '10%': '課税仕入 10%', '8%': '課税仕入 (軽)8%', '非課税': '対象外' },
+    freee: { '10%': '課対仕入10%', '8%': '課対仕入8%（軽）', '非課税': '対象外' }
+  };
+  // 1取引 → 仕訳の行（税率ごと・按分ごとに分ける）
+  C.toEntries = (t, S) => {
+    const share = t.allocShare != null ? t.allocShare : (t.alloc ? t.alloc.share : 100);
+    const isCash = /現金/.test(t.method || '');
+    const credit = isCash ? S.payAccount.cash : S.payAccount.card, creditSub = isCash ? '' : (t.method || '');
+    const out = [];
+    (t.taxLines || [{ rate: S.defaultRate, amount: t.amount }]).forEach(x => {
+      const biz = Math.round(x.amount * share / 100), rest = x.amount - biz;
+      if (biz) out.push({ date: t.date, debit: t.category || '未設定', rate: x.rate, amount: biz, credit, creditSub, payee: t.payee, memo: [t.content, t.business, share < 100 ? `按分${share}%` : ''].filter(Boolean).join(' / '), id: t.id });
+      if (rest) out.push({ date: t.date, debit: S.allocRestAccount, rate: '非課税', amount: rest, credit, creditSub, payee: t.payee, memo: [t.content, `按分の残り${100 - share}%`].filter(Boolean).join(' / '), id: t.id });
+    });
+    return out;
+  };
+  const FORMATS = {
+    mf: {
+      label: 'マネーフォワード クラウド会計（仕訳帳インポート）',
+      head: ['取引No', '取引日', '借方勘定科目', '借方補助科目', '借方部門', '借方取引先', '借方税区分', '借方インボイス', '借方金額(円)', '借方税額', '貸方勘定科目', '貸方補助科目', '貸方部門', '貸方取引先', '貸方税区分', '貸方インボイス', '貸方金額(円)', '貸方税額', '摘要', '仕訳メモ', 'タグ'],
+      row: (e, n) => [n, e.date.replace(/-/g, '/'), e.debit, '', '', e.payee, TAXNAME.mf[e.rate] || '対象外', '', e.amount, '', e.credit, e.creditSub, '', '', '対象外', '', e.amount, '', e.memo, e.id, '']
+    },
+    freee: {
+      label: 'freee会計（取引インポート）',
+      head: ['収支区分', '管理番号', '発生日', '決済期日', '取引先', '勘定科目', '税区分', '金額', '税計算区分', '税額', '備考', '品目', '部門', 'メモタグ（複数指定可、カンマ区切り）', '決済日', '決済口座', '決済金額'],
+      row: (e, n) => ['支出', n, e.date.replace(/-/g, '/'), '', e.payee, e.debit, TAXNAME.freee[e.rate] || '対象外', e.amount, '内税', '', e.memo, '', '', '', e.date.replace(/-/g, '/'), e.creditSub || e.credit, e.amount]
+    }
+  };
+  C.FORMATS = FORMATS;
+  C.toAccountingCSV = (tx, S, fmt) => {
+    const F = FORMATS[fmt]; if (!F) return C.toCSV(tx);
+    const esc = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const rows = []; let n = 0;
+    tx.forEach(t => { n++; C.toEntries(t, S).forEach(e => rows.push(F.row(e, n))); });
+    return '\uFEFF' + [F.head, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
+  };
+
+  /* ---------- 月ごとの答え合わせ：取り込んだ明細ファイルの合計 ---------- */
+  C.importTotals = state => (state.imports || []).filter(i => i.kind === 'card').map(i => {
+    const rows = (state.cardRows || []).filter(r => r.imp === i.id);
+    const dates = rows.map(r => r.date).sort();
+    return { id: i.id, label: i.label, card: (rows[0] || {}).card, from: dates[0], to: dates[dates.length - 1], sum: rows.reduce((a, r) => a + r.amount, 0), billed: (state.billed || {})[i.id] };
+  });
 
   if (typeof module !== 'undefined' && module.exports) module.exports = C; else root.Core = C;
 })(typeof self !== 'undefined' ? self : this);

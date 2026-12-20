@@ -38,13 +38,30 @@
     });
   }
   const ask = msg => dialog(msg, false), askText = msg => dialog(msg, true), note = msg => toast(msg);
+  // 書き出し：一覧（表計算用）か、会計ソフトに取り込む形（形式は core.js の FORMATS。仮・要確認）
   function exportCsv(tx) {
-    const csv = C.toCSV(tx);
-    try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `取引一覧_${month}.csv`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { }
+    let fmt = S.settings.exportFormat || 'list';
+    const make = () => fmt === 'list' ? C.toCSV(tx) : C.toAccountingCSV(tx, S.settings, fmt);
+    const name = () => `${fmt === 'list' ? '取引一覧' : fmt === 'mf' ? '仕訳_MF' : '取引_freee'}_${month}.csv`;
+    const notConf = tx.filter(t => t.status !== '確定').length, lack = tx.filter(t => (t.flags || []).length).length;
     const m = document.createElement('div'); m.className = 'modal';
-    m.innerHTML = `<div class="sheet"><div class="top"><h2>書き出し（${tx.length}件）</h2><button class="btn sm" data-close>閉じる</button></div><p class="muted">ダウンロードが始まらないときは、コピーして表計算ソフトに貼り付けてください。</p><textarea readonly style="min-height:240px">${esc(csv.replace(/^\uFEFF/, ''))}</textarea><button class="btn pri" data-copy>コピー</button></div>`;
-    document.body.appendChild(m);
-    m.addEventListener('click', async e => { if (e.target === m || e.target.closest('[data-close]')) m.remove(); if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(csv.replace(/^\uFEFF/, '')); toast('コピーしました'); } catch (x) { m.querySelector('textarea').select(); toast('選択しました。コピーしてください'); } } });
+    const draw = () => {
+      const csv = make();
+      m.innerHTML = `<div class="sheet"><div class="top"><h2>書き出し（${tx.length}件）</h2><button class="btn sm" data-close>閉じる</button></div>
+        <div class="chips">${[['list', '一覧（表計算）'], ...Object.entries(C.FORMATS).map(([k, f]) => [k, f.label])].map(([k, l]) => `<button class="chip ${fmt === k ? 'on' : ''}" data-fmt="${k}">${esc(l)}</button>`).join('')}</div>
+        ${fmt !== 'list' ? '<p class="muted">※会計ソフトの列の名前・税区分の名前は仮です。先方のソフトで1回試して直します。</p>' : ''}
+        ${notConf || lack ? `<p class="muted" style="color:#b45309">未確定 ${notConf} 件 ・ 足りないものがある取引 ${lack} 件が含まれています。</p>` : ''}
+        <p class="muted">ダウンロードが始まらないときは、コピーして貼り付けてください。</p><textarea readonly style="min-height:200px">${esc(csv.replace(/^\uFEFF/, ''))}</textarea>
+        <div class="row"><button class="btn pri" data-dl>ダウンロード</button><button class="btn" data-copy>コピー</button></div></div>`;
+    };
+    draw(); document.body.appendChild(m);
+    m.addEventListener('click', async e => {
+      if (e.target === m || e.target.closest('[data-close]')) return m.remove();
+      const f = e.target.closest('[data-fmt]'); if (f) { fmt = f.dataset.fmt; return draw(); }
+      const csv = make();
+      if (e.target.closest('[data-dl]')) { try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = name(); document.body.appendChild(a); a.click(); a.remove(); log('書き出し', fmt, '', `${tx.length}件`); save().catch(() => { }); } catch (x) { toast('ダウンロードできません。コピーしてください'); } }
+      if (e.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(csv.replace(/^\uFEFF/, '')); toast('コピーしました'); } catch (x) { m.querySelector('textarea').select(); toast('選択しました。コピーしてください'); } }
+    });
   }
 
   /* ---------- 見出し ---------- */
@@ -66,22 +83,29 @@
     const biz = {}; tx.forEach(t => { const b = t.business || '未設定'; biz[b] = (biz[b] || 0) + (t.amount || 0); });
     const total = tx.reduce((a, t) => a + (t.amount || 0), 0);
     if (!S.cardRows.length && !S.receipts.length) return `<div class="card"><h2>はじめに</h2><p>カード明細を取り込むか、レシートを撮ると、ここに集計が出ます。</p><div class="row"><button class="btn pri" data-go="import">明細を取り込む</button><button class="btn" data-demo>デモデータで試す</button></div></div>`;
-    return `<div class="tiles">
+    // 明細の取り込み漏れの見張り：カードごとの最新の明細の日付が古すぎたら知らせる
+    const today = new Date().toISOString().slice(0, 10);
+    const cov = S.settings.cards.map(c => { const d = S.cardRows.filter(r => r.card === c.name).map(r => r.date).sort().pop(); return { name: c.name, last: d, old: !d || C.days(today, d) > (S.settings.staleDays || 40) }; });
+    const lack = {}; tx.forEach(t => (t.flags || []).forEach(f => lack[f] = (lack[f] || 0) + 1));
+    return `${cov.some(c => c.old) ? `<div class="card" style="border-left:4px solid #d97706"><b>明細が古いカードがあります</b>${cov.filter(c => c.old).map(c => `<div class="muted">${esc(c.name)}：最新の明細 ${esc(c.last || 'なし')}（${S.settings.staleDays || 40}日より前）</div>`).join('')}<button class="btn sm" data-go="import">明細を取り込む</button></div>` : ''}
+    <div class="tiles">
       <div class="tile ${wi ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${wi}</div><div class="l">これ何？（人が答える）</div></div>
       <div class="tile" data-go="list" data-f="wait"><div class="n">${wait}</div><div class="l">確認待ち</div></div>
       <div class="tile ok" data-go="list" data-f="conf"><div class="n">${conf}</div><div class="l">確定</div></div>
       <div class="tile"><div class="n">${tx.length}</div><div class="l">取引 合計 ${yen(total)}</div></div></div>
     <div class="card"><b>自動でひも付いた割合</b><div class="bar"><i style="width:${tx.length ? Math.round(auto / tx.length * 100) : 0}%"></i></div><div class="muted">自動 ${auto} 件 ・ 人が結んだ ${human} 件 ・ 証拠なし／未決 ${tx.length - auto - human} 件</div></div>
+    ${Object.keys(lack).length ? `<div class="card"><b>そろっていないもの（内容・金額・証拠）</b><div class="chips">${Object.entries(lack).map(([k, v]) => `<button class="chip" data-go="list" data-f="lack:${esc(k)}">${esc(k)} ${v}</button>`).join('')}</div></div>` : ''}
     <div class="card"><b>事業ごとの金額</b><table>${Object.entries(biz).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${yen(v)}</td></tr>`).join('')}</table></div>
-    <div class="row"><button class="btn pri" data-go="whatis" ${wi ? '' : 'disabled'}>これ何？に答える</button><button class="btn" data-export>書き出し（CSV）</button></div>`;
+    <div class="row"><button class="btn pri" data-go="whatis" ${wi ? '' : 'disabled'}>これ何？に答える</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
   }
 
   /* ---------- 撮る ---------- */
   function vShoot() {
     const mine = S.receipts.slice().sort((a, b) => String(b.uploaded_at).localeCompare(String(a.uploaded_at))).slice(0, 12);
     return `<h2>レシートを撮る</h2>
+    <label class="f"><span>何に使った？（一言。あとからでも入れられます）</span><input type="text" id="memo" placeholder="例：山荘の灯油、ガイドの下見の昼食"></label>
     <label class="btn pri big">📷 撮る・選ぶ（何枚でも）<input id="cam" type="file" accept="image/*" capture="environment" multiple hidden></label>
-    <p class="muted">撮ったら終わりです。仕分けはしなくて大丈夫です。紙のレシートは、撮ったあとも捨てずに保管してください。</p>
+    <p class="muted">撮ったら終わりです。仕分けはしなくて大丈夫です。紙のレシートは、撮ったあとも捨てずに箱に保管してください。ネットの買い物は、領収書の画面（スクリーンショット）を同じように入れてください。</p>
     <details class="card"><summary>レシートの文字を貼り付ける（試用・電子レシート用）</summary><textarea id="ocr" placeholder="レシートの文字をそのまま貼り付け"></textarea><button class="btn" data-addtext>追加</button></details>
     <h3>最近のアップロード</h3><div class="card list">${mine.map(r => { const e = (R.receipts.find(x => x.id === r.id) || {}).ext || {}; const st = stOf('T:' + r.id, r.id); return `<div class="it" data-rec="${esc(r.id)}"><div class="d">${esc((e.date || '').slice(5) || '—')}</div><div class="m"><div class="p">${esc(e.store || (r.photo ? '写真（読み取り待ち）' : '—'))}</div><div class="s">${esc(r.uploaded_by || '')} ${esc((r.uploaded_at || '').slice(0, 16).replace('T', ' '))}</div></div><div class="a">${yen(e.total)}</div>${st}</div>`; }).join('') || '<p class="muted">まだありません</p>'}</div>`;
   }
@@ -170,14 +194,15 @@
 
   /* ---------- 一覧 ---------- */
   function vList() {
-    const F = { all: () => true, q: t => t.status === 'これ何？', wait: t => t.status === '確認待ち', conf: t => t.status === '確定', nobiz: t => !t.business };
+    const F = { all: () => true, q: t => t.status === 'これ何？', wait: t => t.status === '確認待ち', conf: t => t.status === '確定', nobiz: t => !t.business, lack: t => (t.flags || []).length };
+    if (filt.startsWith('lack:')) F[filt] = t => (t.flags || []).includes(filt.slice(5));
     const s = C.normName(search);
     const tx = R.tx.filter(inMonth).filter(F[filt]).filter(t => !s || C.normName(`${t.payee} ${t.payeeRaw || ''} ${t.content} ${t.amount}`).includes(s));
     const chip = (k, l) => `<button class="chip ${filt === k ? 'on' : ''}" data-filt="${k}">${l}</button>`;
-    return `<h2>取引一覧</h2><div class="chips">${chip('all', 'すべて')}${chip('q', 'これ何？')}${chip('wait', '確認待ち')}${chip('conf', '確定')}${chip('nobiz', '事業が未設定')}</div>
+    return `<h2>取引一覧</h2><div class="chips">${chip('all', 'すべて')}${chip('q', 'これ何？')}${chip('wait', '確認待ち')}${chip('conf', '確定')}${chip('nobiz', '事業が未設定')}${chip('lack', '足りないものあり')}${filt.startsWith('lack:') ? chip(filt, filt.slice(5)) : ''}</div>
       <input type="text" id="search" placeholder="お店・内容・金額で探す" value="${esc(search)}">
       <div class="row" style="margin:8px 0"><span class="muted" style="flex:1">${tx.length} 件 ・ ${yen(tx.reduce((a, t) => a + (t.amount || 0), 0))}</span>${filt === 'wait' && tx.length ? `<button class="btn sm" data-confirmall>表示中をまとめて確定</button>` : ''}</div>
-      <div class="card list">${tx.map(t => `<div class="it" data-tx="${esc(t.id)}"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee || t.payeeRaw || '—')}</div><div class="s">${esc(t.method)}${t.business ? ' ・ ' + esc(t.business) : ''}${t.category ? ' ・ ' + esc(t.category) : ''}${t.content ? ' ・ ' + esc(t.content) : ''}</div></div><div><div class="a">${yen(t.amount)}</div><span class="st ${t.status === 'これ何？' ? 'sq' : t.status === '確定' ? 'sc' : 'sw'}">${t.status}</span></div></div>`).join('') || '<p class="muted">ありません</p>'}</div>`;
+      <div class="card list">${tx.map(t => `<div class="it" data-tx="${esc(t.id)}"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee || t.payeeRaw || '—')}</div><div class="s">${esc(t.method)}${t.business ? ' ・ ' + esc(t.business) : ''}${t.category ? ' ・ ' + esc(t.category) : ''}${t.content ? ' ・ ' + esc(t.content) : ''}</div></div><div><div class="a">${yen(t.amount)}</div><span class="st ${t.status === 'これ何？' ? 'sq' : t.status === '確定' ? 'sc' : 'sw'}">${t.status}</span>${(t.flags || []).map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div></div>`).join('') || '<p class="muted">ありません</p>'}</div>`;
   }
   function openTx(id) {
     const t = R.tx.find(x => x.id === id); if (!t) return;
@@ -186,12 +211,14 @@
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = `<div class="sheet"><div class="top"><h2>${esc(t.payee || t.payeeRaw)}</h2><button class="btn sm" data-close>閉じる</button></div>
       <div class="muted">${esc(t.date)} ・ ${yen(t.amount)} ・ ${esc(t.method)} ・ ひも付け：${esc(t.link || 'なし')} ${t.suggestedBy ? ' ・ 候補の出どころ：' + esc(t.suggestedBy) : ''}</div>
+      ${(t.flags || []).length ? `<div>${t.flags.map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div>` : ''}
       <h3>証拠</h3>${t.src && t.src.card ? evHtml(t.src.id) : ''}${t.evidence.map(evHtml).join('') || '<p class="muted">なし</p>'}
       <h3>判断（いつでも変えられます。変えた記録は残ります）</h3>
       <label class="f"><span>内容</span><input type="text" data-field="content" value="${esc(t.content)}"></label>
       <label class="f"><span>事業</span>${sel('business', S2.businesses)}</label>
       <label class="f"><span>区分</span>${sel('category', S2.categories)}</label>
       <label class="f"><span>按分（%）${t.alloc && t.alloc.label ? '　設定より：' + esc(t.alloc.label) : ''}</span><input type="number" data-field="allocShare" value="${t.allocShare != null ? t.allocShare : (t.alloc ? t.alloc.share : '')}" placeholder="例：60"></label>
+      <div class="f"><span>税率ごとの金額 ${t.taxLines.some(x => x.guessed) ? '（レシートから読めず仮）' : '（レシートから）'}</span><div id="taxl">${t.taxLines.map(x => taxRow(x)).join('')}</div><button class="btn sm" data-addtax>＋ 行を足す</button> <span class="muted" id="taxsum"></span></div>
       <label class="f"><span>メモ</span><input type="text" data-field="memo" value="${esc(t.memo || '')}"></label>
       <label class="f"><input type="checkbox" data-field="ruleSave"> この店は次から同じ事業・区分にする（ルールに追加）</label>
       <div class="row"><button class="btn pri" data-save>${t.status === '確定' ? '保存' : '保存して確定'}</button>${t.status === '確定' ? '<button class="btn" data-unconfirm>確定を外す</button>' : ''}${t.src && t.src.ext !== undefined || (t.src && t.src.text != null) ? '<button class="btn danger" data-trash>ゴミ箱へ</button>' : ''}</div>
@@ -199,12 +226,17 @@
     document.body.appendChild(m); loadPhotos(m);
     m.addEventListener('click', async e => {
       if (e.target === m || e.target.closest('[data-close]')) return m.remove();
+      if (e.target.closest('[data-addtax]')) { m.querySelector('#taxl').insertAdjacentHTML('beforeend', taxRow({ rate: S.settings.defaultRate, amount: 0 })); return; }
+      if (e.target.closest('[data-deltax]')) { e.target.closest('.taxrow').remove(); return; }
       if (e.target.closest('[data-trash]')) { m.remove(); return trash('receipt', t.src.id); }
       if (e.target.closest('[data-unconfirm]')) { setOv(t, 'confirmed', false); m.remove(); return commit('確定を外しました'); }
       if (e.target.closest('[data-save]')) {
         const v = k => m.querySelector(`[data-field="${k}"]`);
         ['content', 'business', 'category', 'memo'].forEach(k => { if ((v(k).value || '') !== (t[k] || '')) setOv(t, k, v(k).value); });
         const share = v('allocShare').value === '' ? null : +v('allocShare').value;
+        const tl = [...m.querySelectorAll('.taxrow')].map(r => ({ rate: r.querySelector('select').value, amount: +r.querySelector('input').value || 0 }));
+        if (tl.length && tl.reduce((a, x) => a + x.amount, 0) !== t.amount) return note(`税率ごとの金額の合計を ${yen(t.amount)} にしてください`);
+        if (JSON.stringify(tl) !== JSON.stringify(t.taxLines.map(x => ({ rate: x.rate, amount: x.amount })))) setOv(t, 'taxLines', tl);
         if (share !== (t.allocShare != null ? t.allocShare : (t.alloc ? t.alloc.share : null))) setOv(t, 'allocShare', share);
         if (v('ruleSave').checked) { const w = t.src && t.src.payee ? t.src.payee : t.payee; S.settings.rules.push({ word: w, business: v('business').value, category: v('category').value, noEvidence: false }); log('設定', 'ルール追加', '', `${w} → ${v('business').value} / ${v('category').value}`); }
         if (t.status !== '確定' && t.status !== 'これ何？') setOv(t, 'confirmed', true);
@@ -212,11 +244,13 @@
       }
     });
   }
+  const RATES = ['10%', '8%', '非課税'];
+  const taxRow = x => `<div class="row taxrow"><select style="flex:1">${RATES.map(r => `<option ${r === x.rate ? 'selected' : ''}>${r}</option>`).join('')}</select><input type="number" style="flex:2" value="${x.amount}"><button class="btn sm" data-deltax>×</button></div>`;
   function setOv(t, k, val) { S.overrides[t.id] = S.overrides[t.id] || {}; log(t.id, k, S.overrides[t.id][k] != null ? S.overrides[t.id][k] : t[k], val); S.overrides[t.id][k] = val; }
 
   /* ---------- その他：取り込み・設定・ゴミ箱 ---------- */
   function vMore() {
-    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
+    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
       <p class="muted" style="margin-top:16px">保存先：${esc(Store.name)}</p>`;
   }
   function vImport() {
@@ -229,6 +263,8 @@
       <label class="f"><span>どこの明細？</span><select id="platname"><option>Amazon</option><option>Meta広告</option><option>Google広告</option><option>その他</option></select></label>
       <input type="file" id="platfile" accept=".csv,text/csv" multiple></div>
     <div class="card"><b>デモデータ</b><p class="muted">別の担当（AI）が、こちらの仕組みを見ずに作った3か月分の練習用データです。</p><button class="btn" data-demo>デモデータを読み込む</button></div>
+    <h3>月ごとの答え合わせ（明細の合計 ＝ 請求額？）</h3><p class="muted">カード会社の請求額（引き落とし額）を入れると、取り込んだ明細に抜けがないか確かめられます。</p>
+    <div class="card"><table><tr><th>明細ファイル</th><th>期間</th><th>明細の合計</th><th>請求額</th><th></th></tr>${C.importTotals(S).map(i => `<tr><td>${esc(i.label)}</td><td>${esc((i.from || '').slice(5))}〜${esc((i.to || '').slice(5))}</td><td class="n">${yen(i.sum)}</td><td><input type="number" data-billed="${esc(i.id)}" value="${i.billed == null ? '' : i.billed}" style="width:110px"></td><td>${i.billed == null ? '' : i.billed === i.sum ? '✓' : `<b style="color:#b91c1c">✗ 差 ${yen(i.billed - i.sum)}</b>`}</td></tr>`).join('') || '<tr><td class="muted">まだありません</td></tr>'}</table></div>
     <h3>取り込んだもの</h3><div class="card list">${S.imports.map(i => `<div class="it"><div class="m"><div class="p">${esc(i.label)}</div><div class="s">${esc(i.ts.slice(0, 16).replace('T', ' '))} ・ ${i.count} 行</div></div><button class="btn sm danger" data-trashimp="${esc(i.id)}">ゴミ箱へ</button></div>`).join('') || '<p class="muted">まだありません</p>'}</div>`;
   }
   async function importFiles(kind, files) {
@@ -262,11 +298,19 @@
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}</div>
       <div class="card"><b>カード</b><p class="muted">事業ごとにカードを分けているなら、ここで決めると事業が自動で入ります。</p><table>${s.cards.map((c, i) => `<tr><td>${esc(c.name)}</td><td><select data-cardbiz="${i}"><option value="">（決めない）</option>${s.businesses.map(b => `<option ${b === c.business ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td class="muted">明細を取り込むと出ます</td></tr>'}</table></div>
-      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}</td><td>${r.noEvidence ? '○' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
-        <div class="row" style="margin-top:8px"><input type="text" id="rw" placeholder="言葉（例：コメリ）" style="flex:2"><select id="rb" style="flex:1"><option value="">事業</option>${s.businesses.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rc" style="flex:1"><option value="">区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><button class="btn sm" data-addrule>追加</button></div></div>
+      <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
+        <div class="row" style="margin-top:8px"><input type="text" id="rw" placeholder="言葉（例：コメリ）" style="flex:2"><select id="rb" style="flex:1"><option value="">事業</option>${s.businesses.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rc" style="flex:1"><option value="">区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><select id="rr" style="flex:1"><option value="">税率</option>${RATES.map(r => `<option>${r}</option>`).join('')}</select><button class="btn sm" data-addrule>追加</button></div></div>
       <div class="card"><b>按分（期間で切り替え）</b><p class="muted">例：雪で閉める時期は自宅兼事務所の割合、営業中は別の割合。</p><table><tr><th>区分</th><th>期間</th><th>割合</th><th>名前</th><th></th></tr>${s.alloc.map((a, i) => `<tr><td>${esc(a.category || 'すべて')}</td><td>${esc(a.from)}〜${esc(a.to)}</td><td>${a.share}%</td><td>${esc(a.label)}</td><td><button class="btn sm" data-delalloc="${i}">消す</button></td></tr>`).join('')}</table>
         <div class="row" style="margin-top:8px"><select id="ac" style="flex:1"><option value="">すべての区分</option>${s.categories.map(b => `<option>${esc(b)}</option>`).join('')}</select><input type="text" id="af" placeholder="開始 11-01" style="flex:1"><input type="text" id="at" placeholder="終了 04-30" style="flex:1"><input type="number" id="as" placeholder="%" style="flex:1"><input type="text" id="al" placeholder="名前（冬季など）" style="flex:2"><button class="btn sm" data-addalloc>追加</button></div></div>
       <div class="card"><b>照合の幅</b><label class="f"><span>レシートとカード明細の日付のずれ（日）</span><input type="number" data-num="tolDays" value="${s.tolDays}"></label><label class="f"><span>Amazon など明細とカード明細の日付のずれ（日）</span><input type="number" data-num="platformTolDays" value="${s.platformTolDays}"></label></div>
+      <div class="card"><b>会計ソフトへの書き出し</b><p class="muted">勘定科目の名前・税区分の名前は、先方のソフトの設定に合わせて直します（いまは仮）。</p>
+        <label class="f"><span>書き出しの形</span><select data-str="exportFormat"><option value="list" ${s.exportFormat === 'list' ? 'selected' : ''}>一覧（表計算）</option>${Object.entries(C.FORMATS).map(([k, f]) => `<option value="${k}" ${s.exportFormat === k ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label>
+        <label class="f"><span>レシートから税率が読めないときの税率（仮として入れる）</span><select data-str="defaultRate">${RATES.map(r => `<option ${r === s.defaultRate ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+        <label class="f"><span>カードで払ったときの相手の科目</span><input type="text" data-path="payAccount.card" value="${esc(s.payAccount.card)}"></label>
+        <label class="f"><span>現金で払ったときの相手の科目</span><input type="text" data-path="payAccount.cash" value="${esc(s.payAccount.cash)}"></label>
+        <label class="f"><span>按分の残り（事業でない分）の科目</span><input type="text" data-str="allocRestAccount" value="${esc(s.allocRestAccount)}"></label>
+        <label class="f"><input type="checkbox" data-bool="checkInvoiceNo" ${s.checkInvoiceNo ? 'checked' : ''}> 証拠に登録番号（T＋13桁）がないとき「T番号なし」の印を付ける</label>
+        <label class="f"><span>カード明細が何日より古いと知らせるか</span><input type="number" data-num="staleDays" value="${s.staleDays || 40}"></label></div>
       <button class="btn pri" data-savesettings>設定を保存</button>`;
   }
   function vTrash() {
@@ -280,9 +324,13 @@
   async function trash(kind, id) {
     if (kind === 'receipt') {
       const i = S.receipts.findIndex(r => r.id === id); if (i < 0) return;
+      const used = R.tx.find(t => t.status === '確定' && t.evidence.includes(id));
+      if (used) return note('確定した取引の証拠なので、ゴミ箱へ移せません。先に「確定を外す」をしてください');
       const [r] = S.receipts.splice(i, 1); S.trash.push({ kind, ts: now(), user: S.settings.user, label: `レシート ${r.id}`, data: r }); log(r.id, 'ゴミ箱へ', '', '');
     } else if (kind === 'import') {
       const imp = S.imports.find(x => x.id === id); if (!imp) return;
+      const used = R.tx.filter(t => t.status === '確定' && t.src && t.src.imp === id).length;
+      if (used) return note(`この明細には確定した取引が ${used} 件あります。先に「確定を外す」をしてください`);
       const rows = S.cardRows.filter(r => r.imp === id), pl = S.platform.filter(r => r.imp === id);
       S.cardRows = S.cardRows.filter(r => r.imp !== id); S.platform = S.platform.filter(r => r.imp !== id); S.imports = S.imports.filter(x => x.id !== id);
       S.trash.push({ kind, ts: now(), user: S.settings.user, label: `取り込み ${imp.label}`, data: { imp, rows, pl } }); log('取り込み', 'ゴミ箱へ', imp.label, '');
@@ -303,10 +351,14 @@
 
   /* ---------- 写真 ---------- */
   async function addPhotos(files) {
+    const memo = ($('#memo') || {}).value ? $('#memo').value.trim() : '';
     for (const f of files) {
       const data = await shrink(f), pid = uid('ph');
       await Store.putPhoto(pid, data);
-      S.receipts.push({ id: uid('r_') + '.jpg', photo: pid, text: '', uploaded_at: now(), uploaded_by: S.settings.user });
+      const r = { id: uid('r_') + '.jpg', photo: pid, text: '', memo, uploaded_at: now(), uploaded_by: S.settings.user };
+      S.receipts.push(r);
+      // Google ドライブ版では、写真の文字をドライブの文字認識で読む（読めなければ「これ何？」に回る）
+      if (Store.ocr) { try { r.text = (await Store.ocr(pid)) || ''; } catch (e) { } }
     }
     log('レシート', '写真を追加', '', `${files.length}枚`);
     await commit(`${files.length}枚 受け取りました`);
@@ -343,19 +395,22 @@
     if (ds.rec) { const tx = R.tx.find(x => x.evidence.includes(ds.rec) || x.id === 'T:' + ds.rec); if (tx) return openTx(tx.id); return; }
     if (ds.act) return answer(ds.act, t);
     if ('demo' in ds) return loadDemo();
-    if ('export' in ds) { const tx = R.tx.filter(inMonth); exportCsv(tx); log('書き出し', 'CSV', '', `${tx.length}件`); return save().catch(() => { }); }
-    if ('addtext' in ds) { const v = $('#ocr').value.trim(); if (!v) return; S.receipts.push({ id: uid('r_') + '.txt', text: v, uploaded_at: now(), uploaded_by: S.settings.user }); log('レシート', '文字で追加', '', ''); return commit('追加しました'); }
+    if ('export' in ds) return exportCsv(R.tx.filter(inMonth));
+    if ('addtext' in ds) { const v = $('#ocr').value.trim(); if (!v) return; S.receipts.push({ id: uid('r_') + '.txt', text: v, memo: ($('#memo').value || '').trim(), uploaded_at: now(), uploaded_by: S.settings.user }); log('レシート', '文字で追加', '', ''); return commit('追加しました'); }
     if ('confirmall' in ds) { const tx = R.tx.filter(inMonth).filter(x => x.status === '確認待ち'); if (!(await ask(`${tx.length}件を確定します`))) return; tx.forEach(x => setOv(x, 'confirmed', true)); return commit('確定しました'); }
     if (ds.trashimp) return trash('import', ds.trashimp);
     if (ds.restore != null) return restore(+ds.restore);
     if ('emptytrash' in ds) return emptyTrash();
     if (ds.delrule != null) { const [r] = S.settings.rules.splice(+ds.delrule, 1); log('設定', 'ルール削除', r.word, ''); return commit(); }
-    if ('addrule' in ds) { const w = $('#rw').value.trim(); if (!w) return; S.settings.rules.push({ word: w, business: $('#rb').value, category: $('#rc').value, noEvidence: false }); log('設定', 'ルール追加', '', w); return commit('ルールを追加しました'); }
+    if ('addrule' in ds) { const w = $('#rw').value.trim(); if (!w) return; S.settings.rules.push({ word: w, business: $('#rb').value, category: $('#rc').value, rate: $('#rr').value, noEvidence: false }); log('設定', 'ルール追加', '', w); return commit('ルールを追加しました'); }
     if (ds.delalloc != null) { S.settings.alloc.splice(+ds.delalloc, 1); log('設定', '按分削除', '', ''); return commit(); }
     if ('addalloc' in ds) { const a = { category: $('#ac').value, from: $('#af').value.trim(), to: $('#at').value.trim(), share: +$('#as').value, label: $('#al').value.trim() }; if (!/^\d\d-\d\d$/.test(a.from) || !/^\d\d-\d\d$/.test(a.to)) return note('期間は 11-01 の形で入れてください'); S.settings.alloc.push(a); log('設定', '按分追加', '', JSON.stringify(a)); return commit('追加しました'); }
     if ('savesettings' in ds) {
       document.querySelectorAll('[data-set]').forEach(el => { S.settings[el.dataset.set] = el.value.split('\n').map(x => x.trim()).filter(Boolean); });
       document.querySelectorAll('[data-num]').forEach(el => { S.settings[el.dataset.num] = +el.value; });
+      document.querySelectorAll('[data-str]').forEach(el => { S.settings[el.dataset.str] = el.value; });
+      document.querySelectorAll('[data-bool]').forEach(el => { S.settings[el.dataset.bool] = el.checked; });
+      document.querySelectorAll('[data-path]').forEach(el => { const [a, b] = el.dataset.path.split('.'); S.settings[a] = { ...S.settings[a], [b]: el.value }; });
       document.querySelectorAll('[data-cardbiz]').forEach(el => { S.settings.cards[+el.dataset.cardbiz].business = el.value; });
       log('設定', '保存', '', ''); return commit('設定を保存しました');
     }
@@ -365,6 +420,7 @@
     if (e.target.id === 'cardfile') importFiles('card', [...e.target.files]);
     if (e.target.id === 'platfile') importFiles('plat', [...e.target.files]);
     if (e.target.id === 'month') { month = e.target.value; render(); }
+    if (e.target.dataset && e.target.dataset.billed) { S.billed = S.billed || {}; const v = e.target.value === '' ? null : +e.target.value; log('答え合わせ', '請求額', S.billed[e.target.dataset.billed], v); if (v == null) delete S.billed[e.target.dataset.billed]; else S.billed[e.target.dataset.billed] = v; commit(); }
     if (e.target.id === 'who') { S.settings.user = e.target.value; save().catch(() => { }); }
   });
   document.addEventListener('input', e => { if (e.target.id === 'search') { search = e.target.value; const p = e.target.selectionStart; render(); const s = $('#search'); s.focus(); s.setSelectionRange(p, p); } });
@@ -372,6 +428,8 @@
   (async () => {
     try { S = (await Store.load()) || blank(); }
     catch (e) { $('#main').innerHTML = `<div class="card"><h2>開けませんでした</h2><p>${esc(e.message || e)}</p></div>`; return; }
+    // 古い保存データに、あとから増えた設定の項目を足す
+    S.settings = { ...C.defaultSettings(), ...S.settings };
     // Google ドライブ版では、ログインしている人の名前で記録する
     if (Store.whoami) { try { const me = await Store.whoami(); if (me) { if (!S.settings.users.includes(me)) S.settings.users.push(me); S.settings.user = me; } } catch (e) { } }
     recompute(); render();

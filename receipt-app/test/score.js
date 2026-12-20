@@ -63,7 +63,10 @@ for (const [rk, k] of Object.entries(key.card_rows)) {
     else out.silent.push(`${rk}: どこにも出ていない`);
   }
 }
+const live = R.receipts.filter(r => !key.receipts[r.id].duplicate_of);
+const taxOk = live.filter(r => r.ext.taxLines && r.ext.taxLines.reduce((a, x) => a + x.amount, 0) === r.ext.total).length;
+const noTax = live.filter(r => !r.ext.taxLines).map(r => r.id);
 const n = s => s.length;
 console.log(JSON.stringify({ 計算時間ms: ms, 二回目も同じ結果: same, カード明細: state.cardRows.length, レシート: recTotal, プラットフォーム: state.platform.length,
-  読み取り正解率: `${readOk}/${readTotal}`, 正解: out.ok, 間違い: n(out.wrong), 人に回した: n(out.missedFlagged), 黙って抜けた: n(out.silent), これ何件数: R.whatIs.length }, null, 1));
+  読み取り正解率: `${readOk}/${readTotal}`, 税率の内訳を読めた: `${taxOk}/${live.length}`, 税率なし: noTax.join(' '), 正解: out.ok, 間違い: n(out.wrong), 人に回した: n(out.missedFlagged), 黙って抜けた: n(out.silent), これ何件数: R.whatIs.length }, null, 1));
 for (const k of ['wrong', 'silent', 'missedFlagged']) { console.log('\n## ' + { wrong: '間違い', silent: '黙って抜けた', missedFlagged: '人に回した' }[k]); out[k].forEach(x => console.log(' - ' + x)); }
