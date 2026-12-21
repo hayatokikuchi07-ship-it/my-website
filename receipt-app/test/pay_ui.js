@@ -29,15 +29,15 @@ const F = l => [].concat(l).map(f => ({ name: path.basename(f), mimeType: /\.csv
   await p.screenshot({ path: out + '/pay-bills.png' });
   R.tilesBills = await p.locator('.tile .n').allInnerTexts();
   // 確認すること：1件答える
-  await p.click('[data-ptab=todo]'); await p.waitForTimeout(300);
-  R.badgeBefore = await p.locator('nav button[data-v=pay] .badge').innerText();
+  await p.click('nav button[data-v=whatis]'); await p.waitForTimeout(300);
+  R.badgeBefore = await p.locator('nav button[data-v=whatis] .badge').innerText();
   await p.screenshot({ path: out + '/pay-todo.png' });
-  await p.click('[data-tf=bank]'); await p.waitForTimeout(300); await p.screenshot({ path: out + '/pay-todo-bank.png' });
+  await p.click('[data-qg=bank]'); await p.waitForTimeout(300); await p.screenshot({ path: out + '/pay-todo-bank.png' });
   const linkBtn = p.locator('[data-pa=link]').first();
   R.clicked = await linkBtn.count(); if (R.clicked) { await linkBtn.click(); await p.waitForTimeout(1500); }
-  R.badgeAfter = await p.locator('nav button[data-v=pay] .badge').innerText();
+  R.badgeAfter = await p.locator('nav button[data-v=whatis] .badge').innerText();
   // 給与
-  await p.click('[data-ptab=payroll]');
+  await p.click('nav button[data-v=pay]'); await p.waitForTimeout(200); await p.click('[data-ptab=payroll]');
   await p.setInputFiles('#empfile', F(path.join(dw, 'employees.csv'))); await p.waitForTimeout(800);
   await p.setInputFiles('#attfile', F(fs.readdirSync(path.join(dw, 'attendance')).map(f => path.join(dw, 'attendance', f)))); await p.waitForTimeout(2000);
   await p.selectOption('#pym', '2026-07'); await p.waitForTimeout(800);

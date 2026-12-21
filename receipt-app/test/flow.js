@@ -19,8 +19,8 @@ const { chromium } = require('playwright');
   await p.reload(); await p.waitForTimeout(600); const confAfterReload = await p.locator('.tile.ok .n').first().innerText();
   await p.click('nav button[data-v=shoot]'); await p.locator('.list .it').first().click(); await p.click('[data-trash]'); await p.waitForTimeout(300);
   await p.click('nav button[data-v=more]'); await p.click('text=ゴミ箱'); const tr = await p.locator('.list .it').count();
-  await p.click('[data-emptytrash]'); await p.click('[data-ok]'); await p.waitForTimeout(300);
-  const tr2 = await p.locator('.list .it').count();
+  await p.click('[data-emptytrash]'); await p.click('[data-ok]'); await p.waitForTimeout(2000); // デモに払うのデータも入ったので、計算し直しに時間がかかる
+  const tr2 = await p.locator('.list .it').count(); if (process.env.DBG) console.log(await p.locator('#main').innerText());
   console.log(JSON.stringify({ afterNoEv: a, afterDup: b2, confirmed: conf, confAfterReload, trashBefore: tr, trashAfterEmpty: tr2, errs }));
   await b.close();
 })();

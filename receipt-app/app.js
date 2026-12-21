@@ -8,7 +8,9 @@
   const now = () => new Date().toISOString();
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-  let S = null, R = null, X = null, view = 'home', filt = 'all', search = '', qIndex = 0, month = 'all';
+  let S = null, R = null, X = null, view = 'home', filt = 'all', search = '', qIndex = 0, month = 'all', qg = null;
+  // 画面に出す状態の名前（中の名前はそのまま）
+  const STJ = { 'これ何？': '要確認', '確認待ち': '確定前', '確定': '確定' };
   // 枝（支払い・給与・税金…）の画面が使う入口。枝は app-pay.js のように別ファイルで、ext に画面と計算を登録する
   const A = window.App = { ext: { views: {}, recompute: null, blank: null, count: null, change: null, click: null, tab: null }, esc: null, yen: null };
 
@@ -74,10 +76,27 @@
     $('#month').innerHTML = `<option value="all">全期間</option>` + months.map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${m.replace('-', '年')}月</option>`).join('');
     $('#who').innerHTML = S.settings.users.map(u => `<option ${u === S.settings.user ? 'selected' : ''}>${esc(u)}</option>`).join('');
     const n = R.whatIs.length, np = A.ext.count ? A.ext.count() : 0;
-    const tabs = [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', 'これ何？'], ['list', '≡', '一覧'], ...(A.ext.tab ? [A.ext.tab] : []), ['more', '⋯', 'その他']];
-    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n ? `<span class="badge">${n}</span>` : ''}${A.ext.tab && k === A.ext.tab[0] && np ? `<span class="badge">${np}</span>` : ''}</button>`).join('');
+    document.querySelector('header h1').textContent = S.settings.appName || '経理まとめ'; document.title = S.settings.appName || '経理まとめ';
+    const tabs = [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', '確認'], ['list', '≡', '一覧'], ...(A.ext.tab ? [A.ext.tab] : []), ['more', '⋯', 'その他']];
+    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n + np ? `<span class="badge">${n + np}</span>` : ''}</button>`).join('');
   }
   const inMonth = t => month === 'all' || (t.date || '').startsWith(month);
+
+  /* ---------- はじめにやること（初めて開いたとき。3つ終われば消える） ---------- */
+  // 設定しないまま使うと質問が増えて「使えない」となるので、最初に必要な準備だけを順に出す（freee・マネーフォワードの初期設定の案内と同じ考え方）
+  function setupCard(empty) {
+    const P0 = S.pay || {}, ps = P0.settings || {};
+    const named = (ps.entities || []).some(e => (e.words || []).some(w => w && w !== e.name));
+    const steps = [
+      { done: named, t: '自社の名前を入れる', d: '自社の名前の書き方（例：(同)○○、○○山荘）。請求書の宛先や、自社口座どうしの移動を見分けます。', go: 'pay', tab: 'pset', b: '設定を開く' },
+      { done: S.cardRows.length > 0 && (P0.bankRows || []).length > 0, t: '明細を取り込む（カード・銀行）', d: `カード ${S.cardRows.length ? '✓' : '未'}・銀行 ${(P0.bankRows || []).length ? '✓' : '未'}。各社のサイトから落としたCSVを、そのまま入れます。`, go: S.cardRows.length ? 'pay' : 'import', tab: 'bank', b: '取り込む' },
+      { done: (ps.vendors || []).length > 0 && (P0.employees || []).length > 0, t: '一覧を入れる（取引先・従業員）', d: `取引先 ${(ps.vendors || []).length ? '✓' : '未'}・従業員 ${(P0.employees || []).length ? '✓' : '未'}。会計ソフトや給与ソフトから書き出したCSVで大丈夫です。`, go: 'pay', tab: (ps.vendors || []).length ? 'payroll' : 'pset', b: '入れる' }];
+    const left = steps.filter(s => !s.done).length;
+    if (!left || (S.settings.hideSetup && !empty)) return '';
+    return `<div class="card"><h2>はじめにやること（あと ${left}つ）</h2><p class="muted">ここまで済むと、あとはレシートを撮るだけで、迷ったものだけ「確認」に出ます。</p>
+      ${steps.map((s, i) => `<div class="ev" style="display:flex;gap:12px;align-items:flex-start"><b style="flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;${s.done ? 'background:var(--ok-ink);color:#fff' : 'border:2px solid var(--line)'}">${s.done ? '✓' : i + 1}</b><span style="flex:1;min-width:0"><b>${s.t}</b><br><span class="muted">${s.d}</span>${s.done ? '' : `<br><button class="btn sm" data-go="${s.go}" ${s.go === 'pay' ? `data-ptab="${s.tab}"` : ''}>${s.b}</button>`}</span></div>`).join('')}
+      <div class="row">${empty ? '<button class="btn" data-demo>まずデモデータで試す</button>' : '<button class="btn sm" data-hidesetup>あとでやる（この案内を閉じる）</button>'}</div></div>`;
+  }
 
   /* ---------- まとめ ---------- */
   function vHome() {
@@ -86,23 +105,22 @@
     const conf = tx.filter(t => t.status === '確定').length, wait = tx.filter(t => t.status === '確認待ち').length;
     const biz = {}; tx.forEach(t => { const b = t.business || '未設定'; biz[b] = (biz[b] || 0) + (t.amount || 0); });
     const total = tx.reduce((a, t) => a + (t.amount || 0), 0);
-    if (!S.cardRows.length && !S.receipts.length) return `<div class="card"><h2>はじめに</h2><p>カード明細を取り込むか、レシートを撮ると、ここに集計が出ます。</p><div class="row"><button class="btn pri" data-go="import">明細を取り込む</button><button class="btn" data-demo>デモデータで試す</button>${A.ext.tab ? `<button class="btn" data-go="${A.ext.tab[0]}">請求書・給与・税金（払う）</button>` : ''}</div></div>`;
+    if (!S.cardRows.length && !S.receipts.length && !(S.pay && (S.pay.invoices.length || S.pay.bankRows.length || S.pay.employees.length))) return setupCard(true);
     // 明細の取り込み漏れの見張り：カードごとの最新の明細の日付が古すぎたら知らせる
     const today = new Date().toISOString().slice(0, 10);
     const cov = S.settings.cards.map(c => { const d = S.cardRows.filter(r => r.card === c.name).map(r => r.date).sort().pop(); return { name: c.name, last: d, old: !d || C.days(today, d) > (S.settings.staleDays || 40) }; });
     const lack = {}; tx.forEach(t => (t.flags || []).forEach(f => lack[f] = (lack[f] || 0) + 1));
-    return `${cov.some(c => c.old) ? `<div class="card" style="border-left:4px solid #d97706"><b>明細が古いカードがあります</b>${cov.filter(c => c.old).map(c => `<div class="muted">${esc(c.name)}：最新の明細 ${esc(c.last || 'なし')}（${S.settings.staleDays || 40}日より前）</div>`).join('')}<button class="btn sm" data-go="import">明細を取り込む</button></div>` : ''}
+    return `${setupCard(false)}${cov.some(c => c.old) ? `<div class="card" style="border-left:4px solid #d97706"><b>明細が古いカードがあります</b>${cov.filter(c => c.old).map(c => `<div class="muted">${esc(c.name)}：最新の明細 ${esc(c.last || 'なし')}（${S.settings.staleDays || 40}日より前）</div>`).join('')}<button class="btn sm" data-go="import">明細を取り込む</button></div>` : ''}
     <div class="tiles">
-      <div class="tile ${wi ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${wi}</div><div class="l">これ何？（人が答える）</div></div>
-      ${A.ext.tab ? `<div class="tile ${A.ext.count() ? 'warn' : 'ok'}" data-go="${A.ext.tab[0]}"><div class="n">${A.ext.count()}</div><div class="l">払う：確認すること</div></div>` : ''}
-      <div class="tile" data-go="list" data-f="wait"><div class="n">${wait}</div><div class="l">確認待ち</div></div>
+      ${(() => { const all = wi + (A.ext.count ? A.ext.count() : 0); return `<div class="tile ${all ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${all}</div><div class="l">確認すること（人が答える）</div></div>`; })()}
+      <div class="tile" data-go="list" data-f="wait"><div class="n">${wait}</div><div class="l">確定前（自動で結んだもの）</div></div>
       <div class="tile ok" data-go="list" data-f="conf"><div class="n">${conf}</div><div class="l">確定</div></div>
       <div class="tile"><div class="n">${tx.length}</div><div class="l">取引 合計 ${yen(total)}</div></div></div>
     <div class="card"><b>自動でひも付いた割合</b><div class="bar"><i style="width:${tx.length ? Math.round(auto / tx.length * 100) : 0}%"></i></div><div class="muted">自動 ${auto} 件 ・ 人が結んだ ${human} 件 ・ 証拠なし／未決 ${tx.length - auto - human} 件</div></div>
     ${(lack['内容なし'] || 0) >= 10 ? `<div class="card"><b>内容が空の明細が ${lack['内容なし']} 件あります</b><p class="muted">溜まった分は、お店ごとにまとめて答えると早く終わります。</p><button class="btn sm pri" data-go="stores">お店ごとにまとめて答える</button></div>` : ''}
     ${Object.keys(lack).length ? `<div class="card"><b>そろっていないもの（内容・金額・証拠）</b><div class="chips">${Object.entries(lack).map(([k, v]) => `<button class="chip" data-go="list" data-f="lack:${esc(k)}">${esc(k)} ${v}</button>`).join('')}</div></div>` : ''}
     <div class="card"><b>事業ごとの金額</b><table>${Object.entries(biz).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${yen(v)}</td></tr>`).join('')}</table></div>
-    <div class="row"><button class="btn pri" data-go="whatis" ${wi ? '' : 'disabled'}>これ何？に答える</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
+    <div class="row"><button class="btn pri" data-go="whatis">確認することに答える</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
   }
 
   /* ---------- 撮る ---------- */
@@ -127,7 +145,7 @@
     if (R.dup.has(recId)) return '<span class="st sc">重複・除外</span>';
     const t = R.tx.find(x => x.id === txId) || R.tx.find(x => x.evidence.includes(recId));
     if (!t) return '';
-    return `<span class="st ${t.status === 'これ何？' ? 'sq' : t.status === '確定' ? 'sc' : 'sw'}">${t.status}</span>`;
+    return `<span class="st ${t.status === 'これ何？' ? 'sq' : t.status === '確定' ? 'sc' : 'sw'}">${STJ[t.status] || t.status}</span>`;
   }
 
   /* ---------- これ何？ ---------- */
@@ -147,7 +165,16 @@
   }
   // 金額が少し違う候補（ガソリンの確定額・外貨など）。人が選んだときだけ結ぶ
   const nearish = (amount, date) => C.nearCandidates(S.cardRows, amount, date, new Set([...R.links.values()].map(v => v.row))).slice(0, 3);
+  // 確認：レシート・カードの質問と、払う（請求書・銀行明細・給与・税金）の質問を1か所に
   function vWhatIs() {
+    const G = [['card', 'レシート・カード', R.whatIs.length], ...(A.ext.groups ? A.ext.groups() : [])];
+    const total = G.reduce((a, g) => a + g[2], 0);
+    if (!total) return `<h2>確認すること</h2><div class="done card"><b>✓</b>確認することはありません<p class="muted">レシートを撮るか、明細・請求書を入れると、迷ったものだけここに出ます。</p></div>`;
+    if (!qg || !G.find(g => g[0] === qg && g[2])) qg = (G.find(g => g[2]) || G[0])[0];
+    const chips = `<h2>確認すること</h2><div class="chips">${G.filter(g => g[2]).map(([k, l, c]) => `<button class="chip ${qg === k ? 'on' : ''}" data-qg="${k}">${l} ${c}</button>`).join('')}</div>`;
+    return chips + (qg === 'card' ? vWhatIsCard() : A.ext.todo(qg));
+  }
+  function vWhatIsCard() {
     const W = R.whatIs;
     if (!W.length) return `<div class="done card"><b>✓</b>答える項目はありません</div>`;
     if (qIndex >= W.length) qIndex = 0;
@@ -227,7 +254,7 @@
     const s = C.normName(search);
     const tx = R.tx.filter(inMonth).filter(F[filt]).filter(t => !s || C.normName(`${t.payee} ${t.payeeRaw || ''} ${t.content} ${t.amount}`).includes(s));
     const chip = (k, l) => `<button class="chip ${filt === k ? 'on' : ''}" data-filt="${k}">${l}</button>`;
-    return `<h2>取引一覧</h2><div class="chips">${chip('all', 'すべて')}${chip('q', 'これ何？')}${chip('wait', '確認待ち')}${chip('conf', '確定')}${chip('nobiz', '事業が未設定')}${chip('lack', '足りないものあり')}${filt.startsWith('lack:') ? chip(filt, filt.slice(5)) : ''}</div>
+    return `<h2>取引一覧</h2><div class="chips">${chip('all', 'すべて')}${chip('q', '要確認')}${chip('wait', '確定前')}${chip('conf', '確定')}${chip('nobiz', '事業が未設定')}${chip('lack', '足りないものあり')}${filt.startsWith('lack:') ? chip(filt, filt.slice(5)) : ''}</div>
       <input type="text" id="search" placeholder="お店・内容・金額で探す" value="${esc(search)}">
       <div class="row" style="margin:8px 0"><span class="muted" style="flex:1">${tx.length} 件 ・ ${yen(tx.reduce((a, t) => a + (t.amount || 0), 0))}</span>${filt === 'wait' && tx.length ? `<button class="btn sm" data-confirmall>表示中をまとめて確定</button>` : ''}</div>
       <div class="card list">${tx.map(t => `<div class="it" data-tx="${esc(t.id)}"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee || t.payeeRaw || '—')}</div><div class="s">${esc(t.method)}${t.business ? ' ・ ' + esc(t.business) : ''}${t.category ? ' ・ ' + esc(t.category) : ''}${t.content ? ' ・ ' + esc(t.content) : ''}</div></div><div><div class="a">${yen(t.amount)}</div><span class="st ${t.status === 'これ何？' ? 'sq' : t.status === '確定' ? 'sc' : 'sw'}">${t.status}</span>${(t.flags || []).map(f => `<span class="flag">${esc(f)}</span>`).join('')}</div></div>`).join('') || '<p class="muted">ありません</p>'}</div>`;
@@ -338,6 +365,8 @@
     const s = S.settings;
     const lines = (k, l) => `<label class="f"><span>${l}（1行に1つ）</span><textarea data-set="${k}" style="min-height:90px">${esc(s[k].join('\n'))}</textarea></label>`;
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
+      <div class="card"><label class="f"><span>アプリの名前（画面の上に出ます。短いほど見やすい）</span><input data-str="appName" value="${esc(s.appName || '')}" placeholder="経理まとめ"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-bool="hideSetup" ${s.hideSetup ? 'checked' : ''} style="width:24px;height:24px"> 「はじめにやること」の案内を隠す</label></div>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}</div>
       <div class="card"><b>カード</b><p class="muted">事業ごとにカードを分けているなら、ここで決めると事業が自動で入ります。</p><table>${s.cards.map((c, i) => `<tr><td>${esc(c.name)}</td><td><select data-cardbiz="${i}"><option value="">（決めない）</option>${s.businesses.map(b => `<option ${b === c.business ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select></td></tr>`).join('') || '<tr><td class="muted">明細を取り込むと出ます</td></tr>'}</table></div>
       <div class="card"><b>ルール（このお店・言葉なら → この事業・区分）</b><p class="muted">一覧で「次から同じにする」にチェックすると、ここに増えます。</p><table><tr><th>言葉</th><th>事業</th><th>区分</th><th>税率</th><th>明細だけでOK</th><th></th></tr>${s.rules.map((r, i) => `<tr><td>${esc(r.word)}</td><td>${esc(r.business)}</td><td>${esc(r.category)}${r.memo ? '<br><span class="muted">内容：' + esc(r.memo) + '</span>' : ''}</td><td>${esc(r.rate || '')}</td><td>${r.noEvidence ? '○' : ''}${r.transfer ? 'チャージ' : ''}</td><td><button class="btn sm" data-delrule="${i}">消す</button></td></tr>`).join('')}</table>
@@ -443,6 +472,8 @@
     const ds = t.dataset;
     if (A.ext.click && await A.ext.click(t, ds)) return;
     if (ds.v) { view = ds.v; return render(); }
+    if (ds.qg) { qg = ds.qg; return render(); }
+    if ('hidesetup' in ds) { S.settings.hideSetup = true; return commit('閉じました（設定からいつでも見られます）'); }
     if (ds.go) { view = ds.go; if (ds.f) filt = ds.f; return render(); }
     if (ds.filt) { filt = ds.filt; return render(); }
     if (ds.tx) return openTx(ds.tx);

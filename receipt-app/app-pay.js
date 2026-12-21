@@ -6,7 +6,7 @@
   'use strict';
   const A = window.App, C = window.Core, P = window.Pay, B = window.Bank, T = window.TaxCal, W = window.Payroll;
   const { esc, yen } = A;
-  let tab = 'todo', ym = null, open = null, tf = 'all';
+  let tab = 'bills', ym = null, open = null, tf = 'all';
   const KJ = B.KIND_JA;
   const S = () => A.S;
   const today = () => new Date().toISOString().slice(0, 10);
@@ -46,29 +46,28 @@
   A.ext.count = () => (A.X ? A.X.asks.length : 0);
 
   /* ---------- 画面 ---------- */
-  const TABS = [['todo', '確認すること'], ['bills', '請求書'], ['payroll', '給与'], ['tax', '税金'], ['bank', '銀行明細'], ['pset', '設定']];
+  const TABS = [['bills', '請求書'], ['payroll', '給与'], ['tax', '税金'], ['bank', '銀行明細'], ['pset', '設定']];
   A.ext.views.pay = () => {
     const X = A.X;
-    const head = `<h2>払う</h2><div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-ptab="${k}">${l}${k === 'todo' && X.asks.length ? ` <span class="cnt">${X.asks.length}</span>` : ''}</button>`).join('')}</div>`;
-    return head + ({ todo: vTodo, bills: vBills, payroll: vPayroll, tax: vTax, bank: vBank, pset: vPset }[tab])();
+    const head = `<h2>払う</h2><div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-ptab="${k}">${l}</button>`).join('')}</div>`;
+    return head + ({ bills: vBills, payroll: vPayroll, tax: vTax, bank: vBank, pset: vPset }[tab])();
   };
 
-  // 確認すること：1件ずつ（これ何？と同じ形）
+  // 確認すること（下のメニュー「確認」の中に出す）。g＝請求書・銀行明細・給与・税金
+  const grp = w => w.mod === 'payroll' ? 'payroll' : w.mod === 'tax' ? 'tax' : /^bank|doublePay/.test(w.kind) ? 'bank' : 'bills';
+  A.ext.groups = () => [['bills', '請求書'], ['bank', '銀行明細'], ['payroll', '給与'], ['tax', '税金']].map(([k, l]) => [k, l, A.X ? A.X.asks.filter(w => grp(w) === k).length : 0]);
+  A.ext.todo = g => { tf = g; return vTodo(); };
   function vTodo() {
     const X = A.X, st = S().pay;
     if (!X.asks.length) return `<div class="done card"><b>✓</b>確認することはありません<p class="muted">請求書を入れるか、銀行明細を取り込むと、ここに出ます。</p><div class="row" style="justify-content:center"><button class="btn" data-ptab="bills">請求書を入れる</button><button class="btn" data-ptab="bank">銀行明細を取り込む</button></div></div>`;
     // お金に直接関わるもの（二重払い・源泉・納付）を先に。同じ種類はまとめて答えられるように並べる（自分の案：Ramp の「要対応」の並べ方を参考）
     const pri = w => w.kind === 'doublePay' ? 0 : w.mod === 'tax' ? 1 : w.kind === 'invoiceRead' && /源泉|宛先|請求額|法人/.test(w.q) ? 2 : w.kind === 'bankGuess' ? 3 : w.mod === 'payroll' ? 4 : w.kind === 'invoiceRead' || w.kind === 'docType' ? 5 : 6;
-    const grp = w => w.mod === 'payroll' ? 'payroll' : w.mod === 'tax' ? 'tax' : /^bank|doublePay/.test(w.kind) ? 'bank' : 'bills';
-    const G = [['all', 'すべて'], ['bills', '請求書'], ['bank', '銀行明細'], ['payroll', '給与'], ['tax', '税金']];
-    const cnt = k => k === 'all' ? X.asks.length : X.asks.filter(w => grp(w) === k).length;
     let list = X.asks.filter(w => tf === 'all' || grp(w) === tf).sort((a, b) => pri(a) - pri(b));
     // 何の入金か分からない入金が3件以上：1枚にまとめて、チェックした分を一度に「売上の入金」にする（1件ずつ聞かない）
     const ins = list.filter(w => w.kind === 'bankUnknownIn' && !(st.bulkSkip || []).includes(w.row)); let bulk = '';
     if (ins.length >= 3) { const insSet = new Set(ins.map(w => w.row)); list = list.filter(w => !(w.kind === 'bankUnknownIn' && insSet.has(w.row)));
       bulk = `<div class="card"><div class="q">何の入金か分からない入金が ${ins.length}件あります。売上の入金でないものだけチェックを外して、まとめて決めてください。</div>${ins.map(w => `<label class="ev" style="display:flex;gap:12px;align-items:center;min-height:44px"><input type="checkbox" style="width:24px;height:24px;flex:none" data-bulkrow="${esc(w.row)}" checked>${(() => { const r = S().pay.bankRows.find(b => b.id === w.row) || {}; return `<span style="flex:1;min-width:0"><b class="num">${yen(r.in)}</b>　<span class="muted">${md(r.date)}</span><br>${esc(r.desc || '')}</span>`; })()}</label>`).join('')}<div class="row"><button class="btn pri" data-pa="bulkkind" data-kind="sales">チェックした入金を「売上の入金」にする</button></div><p class="muted">外したものは、あとで1件ずつ聞きます。</p></div>`; }
-    return `<div class="chips">${G.filter(([k]) => cnt(k)).map(([k, l]) => `<button class="chip ${tf === k ? 'on' : ''}" data-tf="${k}">${l} ${cnt(k)}</button>`).join('')}</div>
-      <p class="muted">お金に関わるものから順に並べています。分からないものは飛ばして大丈夫です。</p>` + bulk + list.slice(0, 30).map((w, i) => `<div class="card"><div class="q">${esc(w.q)}</div>${askBody(w, i)}</div>`).join('') + (list.length > 30 ? `<p class="muted">ほか ${list.length - 30}件（答えると次が出ます）</p>` : '');
+    return `<p class="muted">お金に関わるものから順に並べています。分からないものは飛ばして大丈夫です。</p>` + bulk + list.slice(0, 30).map((w, i) => `<div class="card"><div class="q">${esc(w.q)}</div>${askBody(w, i)}</div>`).join('') + (list.length > 30 ? `<p class="muted">ほか ${list.length - 30}件（答えると次が出ます）</p>` : '');
   }
   const rowHtml = id => { const r = S().pay.bankRows.find(b => b.id === id); return r ? `<div class="ev">${md(r.date)}　${esc(r.desc)}　<b>${r.out ? '出金 ' + yen(r.out) : '入金 ' + yen(r.in)}</b>　<span class="muted">${esc(r.bank)}</span></div>` : ''; };
   const invHtml = id => { const i = A.X.pay.invoices.find(x => x.id === id); return i ? `<div class="ev"><b>${esc(i.vendor || '取引先？')}</b>　${yen(i.pay_amount)}　請求 ${md(i.issue_date)}・期限 ${md(i.due_date)}${i.invoice_no ? '　No.' + esc(i.invoice_no) : ''}</div>` : ''; };
@@ -270,6 +269,7 @@
     return false;
   };
   A.ext.click = async (t, ds) => {
+    if (ds.ptab === 'todo') { A.go('whatis'); return true; } // 確認することは「確認」にまとめた
     if (ds.ptab) { tab = ds.ptab; A.go('pay'); return true; }
     if (ds.tf) { tf = ds.tf; A.render(); return true; }
     if (ds.popen) { openInvoice(ds.popen); return true; }
