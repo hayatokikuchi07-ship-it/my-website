@@ -8,9 +8,11 @@
   const now = () => new Date().toISOString();
   const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-  let S = null, R = null, view = 'home', filt = 'all', search = '', qIndex = 0, month = 'all';
+  let S = null, R = null, X = null, view = 'home', filt = 'all', search = '', qIndex = 0, month = 'all';
+  // 枝（支払い・給与・税金…）の画面が使う入口。枝は app-pay.js のように別ファイルで、ext に画面と計算を登録する
+  const A = window.App = { ext: { views: {}, recompute: null, blank: null, count: null, change: null, click: null, tab: null }, esc: null, yen: null };
 
-  const blank = () => ({ v: 1, settings: C.defaultSettings(), cardRows: [], platform: [], receipts: [], imports: [], decisions: [], overrides: {}, history: [], trash: [] });
+  const blank = () => { const b = { v: 1, settings: C.defaultSettings(), cardRows: [], platform: [], receipts: [], imports: [], decisions: [], overrides: {}, history: [], trash: [] }; if (A.ext.blank) b.pay = A.ext.blank(); return b; };
 
   /* ---------- 保存と再計算 ---------- */
   async function save() {
@@ -24,7 +26,7 @@
       throw e;
     }
   }
-  function recompute() { R = C.compute(S); }
+  function recompute() { R = C.compute(S); X = A.ext.recompute ? A.ext.recompute(S) : null; }
   function log(target, field, from, to) { S.history.push({ ts: now(), user: S.settings.user, target, field, from, to }); }
   async function commit(msg) { recompute(); try { await save(); } catch (e) { return; } render(); if (msg) toast(msg); }
   function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
@@ -71,9 +73,9 @@
     const months = [...new Set(R.tx.map(t => (t.date || '').slice(0, 7)).filter(Boolean))].sort();
     $('#month').innerHTML = `<option value="all">全期間</option>` + months.map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${m.replace('-', '年')}月</option>`).join('');
     $('#who').innerHTML = S.settings.users.map(u => `<option ${u === S.settings.user ? 'selected' : ''}>${esc(u)}</option>`).join('');
-    const n = R.whatIs.length;
-    const tabs = [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', 'これ何？'], ['list', '≡', '一覧'], ['more', '⋯', 'その他']];
-    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+    const n = R.whatIs.length, np = A.ext.count ? A.ext.count() : 0;
+    const tabs = [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', 'これ何？'], ['list', '≡', '一覧'], ...(A.ext.tab ? [A.ext.tab] : []), ['more', '⋯', 'その他']];
+    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n ? `<span class="badge">${n}</span>` : ''}${A.ext.tab && k === A.ext.tab[0] && np ? `<span class="badge">${np}</span>` : ''}</button>`).join('');
   }
   const inMonth = t => month === 'all' || (t.date || '').startsWith(month);
 
@@ -84,7 +86,7 @@
     const conf = tx.filter(t => t.status === '確定').length, wait = tx.filter(t => t.status === '確認待ち').length;
     const biz = {}; tx.forEach(t => { const b = t.business || '未設定'; biz[b] = (biz[b] || 0) + (t.amount || 0); });
     const total = tx.reduce((a, t) => a + (t.amount || 0), 0);
-    if (!S.cardRows.length && !S.receipts.length) return `<div class="card"><h2>はじめに</h2><p>カード明細を取り込むか、レシートを撮ると、ここに集計が出ます。</p><div class="row"><button class="btn pri" data-go="import">明細を取り込む</button><button class="btn" data-demo>デモデータで試す</button></div></div>`;
+    if (!S.cardRows.length && !S.receipts.length) return `<div class="card"><h2>はじめに</h2><p>カード明細を取り込むか、レシートを撮ると、ここに集計が出ます。</p><div class="row"><button class="btn pri" data-go="import">明細を取り込む</button><button class="btn" data-demo>デモデータで試す</button>${A.ext.tab ? `<button class="btn" data-go="${A.ext.tab[0]}">請求書・給与・税金（払う）</button>` : ''}</div></div>`;
     // 明細の取り込み漏れの見張り：カードごとの最新の明細の日付が古すぎたら知らせる
     const today = new Date().toISOString().slice(0, 10);
     const cov = S.settings.cards.map(c => { const d = S.cardRows.filter(r => r.card === c.name).map(r => r.date).sort().pop(); return { name: c.name, last: d, old: !d || C.days(today, d) > (S.settings.staleDays || 40) }; });
@@ -92,6 +94,7 @@
     return `${cov.some(c => c.old) ? `<div class="card" style="border-left:4px solid #d97706"><b>明細が古いカードがあります</b>${cov.filter(c => c.old).map(c => `<div class="muted">${esc(c.name)}：最新の明細 ${esc(c.last || 'なし')}（${S.settings.staleDays || 40}日より前）</div>`).join('')}<button class="btn sm" data-go="import">明細を取り込む</button></div>` : ''}
     <div class="tiles">
       <div class="tile ${wi ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${wi}</div><div class="l">これ何？（人が答える）</div></div>
+      ${A.ext.tab ? `<div class="tile ${A.ext.count() ? 'warn' : 'ok'}" data-go="${A.ext.tab[0]}"><div class="n">${A.ext.count()}</div><div class="l">払う：確認すること</div></div>` : ''}
       <div class="tile" data-go="list" data-f="wait"><div class="n">${wait}</div><div class="l">確認待ち</div></div>
       <div class="tile ok" data-go="list" data-f="conf"><div class="n">${conf}</div><div class="l">確定</div></div>
       <div class="tile"><div class="n">${tx.length}</div><div class="l">取引 合計 ${yen(total)}</div></div></div>
@@ -381,6 +384,7 @@
   async function restore(i) {
     const [t] = S.trash.splice(i, 1);
     if (t.kind === 'receipt') S.receipts.push(t.data);
+    else if (t.kind === 'invoice') S.pay.invoices.push(t.data);
     else { S.imports.push(t.data.imp); S.cardRows.push(...t.data.rows); S.platform.push(...t.data.pl); }
     log('ゴミ箱', '戻す', t.label, ''); await commit('戻しました');
   }
@@ -419,16 +423,24 @@
     view = 'home'; await commit('デモデータを読み込みました');
   }
 
+  /* ---------- 枝の画面に渡す道具 ---------- */
+  Object.defineProperty(A, 'S', { get: () => S }); Object.defineProperty(A, 'X', { get: () => X });
+  Object.assign(A, { esc, yen, Store, commit, render: () => render(), recompute: () => recompute(), go: v => { view = v; render(); }, log, uid, now, toast, ask,
+    trashItem: (kind, data) => { S.trash.push({ kind, ts: now(), user: S.settings.user, label: `${kind === 'invoice' ? '請求書' : kind} ${data.file || data.id}`, data }); log(data.id, 'ゴミ箱へ', '', ''); },
+    download: (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
+    fileToDataUrl: f => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ng; r.readAsDataURL(f); }) });
+
   /* ---------- 描画とイベント ---------- */
   function render() {
     renderHeader();
-    const V = { stores: vStores, home: vHome, shoot: vShoot, whatis: vWhatIs, list: vList, more: vMore, import: vImport, settings: vSettings, trash: vTrash, historyall: vHistoryAll };
-    $('#main').innerHTML = V[view]();
+    const V = Object.assign({ stores: vStores, home: vHome, shoot: vShoot, whatis: vWhatIs, list: vList, more: vMore, import: vImport, settings: vSettings, trash: vTrash, historyall: vHistoryAll }, A.ext.views);
+    $('#main').innerHTML = (V[view] || vHome)();
     loadPhotos($('#main'));
   }
   document.addEventListener('click', async e => {
-    const t = e.target.closest('button,[data-go],[data-tx],[data-rec],[data-filt]'); if (!t || t.closest('.modal')) return;
+    const t = e.target.closest('button,[data-go],[data-tx],[data-rec],[data-filt],[data-popen],[data-pemp]'); if (!t || t.closest('.modal')) return;
     const ds = t.dataset;
+    if (A.ext.click && await A.ext.click(t, ds)) return;
     if (ds.v) { view = ds.v; return render(); }
     if (ds.go) { view = ds.go; if (ds.f) filt = ds.f; return render(); }
     if (ds.filt) { filt = ds.filt; return render(); }
@@ -462,7 +474,8 @@
       log('設定', '保存', '', ''); return commit('設定を保存しました');
     }
   });
-  document.addEventListener('change', e => {
+  document.addEventListener('change', async e => {
+    if (A.ext.change && await A.ext.change(e)) return;
     if (e.target.id === 'cam') addPhotos([...e.target.files]);
     if (e.target.id === 'cardfile') importFiles('card', [...e.target.files]);
     if (e.target.id === 'platfile') importFiles('plat', [...e.target.files]);
@@ -477,6 +490,7 @@
     catch (e) { $('#main').innerHTML = `<div class="card"><h2>開けませんでした</h2><p>${esc(e.message || e)}</p></div>`; return; }
     // 古い保存データに、あとから増えた設定の項目を足す
     S.settings = { ...C.defaultSettings(), ...S.settings };
+    if (A.ext.blank) { const b = A.ext.blank(); S.pay = Object.assign(b, S.pay || {}); ['settings', 'payrollSettings', 'taxSettings'].forEach(k => { S.pay[k] = Object.assign(b[k], (S.pay || {})[k] || {}); }); }
     // Google ドライブ版では、ログインしている人の名前で記録する
     if (Store.whoami) { try { const me = await Store.whoami(); if (me) { if (!S.settings.users.includes(me)) S.settings.users.push(me); S.settings.user = me; } } catch (e) { } }
     recompute(); render();

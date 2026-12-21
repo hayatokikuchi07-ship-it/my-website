@@ -58,7 +58,11 @@
     shakaiDebitDay: 'end',       // 社会保険料の引き落とし日（月末）
     depreciable: true,           // 償却資産の申告をするか
     extraOff: [],                // 銀行の休みなどを足す
-    manual: []                   // 手で足す予定 {name, due, amount, entity}
+    manual: [],                  // 手で足す予定 {name, due, amount, entity}
+    accountEntity: {},           // どの口座がどの法人のものか {口座の名前: 法人}（法人が2つあると、税金の出金がどちらの分か口座で見分ける）
+    // 銀行明細の摘要で、どの税金かを見分ける言葉（銀行・自治体で書き方が違うので設定。全角/半角は気にしない）
+    words: { gensen: 'ゲンセン|ショトクゼイ|源泉|所得税|ゾウセイ', gensen_fee: 'ゲンセン|ショトクゼイ|源泉|所得税', resident: 'ジユウミン|ジュウミン|住民税|トクベツチヨウシユウ|特別徴収',
+      shakai: 'ネンキン|年金|ケンポ|健保|シヤカイホケン|社会保険|トクベツカイケイ', labor: 'ロウドウホケン|労働保険|ロウホ', corp: 'ホウジン|法人|ジギヨウ|事業税|コクゼイ|国税', cons: 'シヨウヒ|消費税|コクゼイ|国税', corp_mid: 'ホウジン|法人|コクゼイ|国税', cons_mid: 'シヨウヒ|消費税|コクゼイ|国税' }
   });
 
   /* ---------- 予定表を作る ---------- */
@@ -126,25 +130,47 @@
   /* ---------- 銀行明細で「納めた」を確かめる ---------- */
   // 税金・社会保険の出金（種類の候補 tax / social_insurance）と、期限の前後で金額が合うものを結ぶ。
   // 金額が分からない予定は、期限の前後に税金の出金があれば「たぶんこれ」で人に聞く。
-  T.reconcile = (items, bankRows, kinds, today) => {
-    const used = new Set(); const ask = [];
+  T.reconcile = (items, bankRows, kinds, today, S, decisions) => {
+    const D = decisions || [];
+    const lastRow = bankRows.map(r => r.date).sort().pop() || null;
+    const used = new Set(), usedBy = new Map(); const ask = []; const acct = (S && S.accountEntity) || {}; const words = (S && S.words) || T.defaultSettings().words;
+    const named = (r, kind) => words[kind] && new RegExp(words[kind]).test(C.nfkc(r.desc || '').replace(/\s/g, ''));
     const taxRows = bankRows.filter(r => r.out > 0 && kinds && kinds.get(r.id) && /tax|social_insurance/.test(kinds.get(r.id).kind));
+    // 人が「これで納めた」と答えたもの（同じ予定に何回分でも）
+    items.forEach(it => { const key = it.kind + '|' + it.due + '|' + it.name; const ids = D.filter(x => x.type === 'taxpaid' && x.item === key).map(x => x.row); if (ids.length) { ids.forEach(id => used.add(id)); it.paid = { row: ids[0], rows: ids, how: '人' }; it.paidAmount = ids.reduce((a, id) => a + ((bankRows.find(r => r.id === id) || {}).out || 0), 0); } });
     items.forEach(it => {
-      const want = it.kind === 'shakai' ? 'social_insurance' : 'tax';
+      if (it.paid) return;
+      const want = /shakai|labor/.test(it.kind) ? 'social_insurance' : 'tax';
       const near = taxRows.filter(r => !used.has(r.id) && kinds.get(r.id).kind === want && C.days(r.date, it.due) <= 5 && C.days(r.date, it.due) >= -40);
       const exact = it.amount != null ? near.filter(r => r.out === it.amount) : [];
       if (exact.length) { used.add(exact[0].id); it.paid = { row: exact[0].id, how: '金額・期限' }; return; }
+      // 額が通知で決まるもの（住民税・社会保険・法人税など）：期限の近くに、その税金の名前の出金が1つだけ → それで納めた
+      const byName0 = (/corp|cons/.test(it.kind) ? taxRows.filter(r => kinds.get(r.id).kind === want && C.days(r.date, it.due) <= 5 && C.days(r.date, it.due) >= -40 && (!usedBy.has(r.id) || usedBy.get(r.id) === it.entity) && (!acct[r.bank] || acct[r.bank] === it.entity)) : near).filter(r => named(r, it.kind));
+      // 毎月の税金は、前の月の納付も窓に入る → 期限にいちばん近いものだけにする（近いものが1つで、次が20日以上離れているとき）
+      const dd = r => Math.abs(C.days(r.date, it.due)); byName0.sort((a, b) => dd(a) - dd(b));
+      const byName = !/corp|cons/.test(it.kind) && byName0.length > 1 && dd(byName0[0]) <= 10 && dd(byName0[1]) >= 20 ? [byName0[0]] : byName0;
+      // 法人が2つあって同じ日が期限：口座の持ち主が設定されていなければ、どちらの分か決められない → 人に聞く
+      const twin = /corp|cons/.test(it.kind) && items.some(o => o !== it && o.kind === it.kind && o.due === it.due && o.entity !== it.entity) && byName.some(r => !acct[r.bank]);
+      if (twin && byName.length) { it.maybe = byName.map(r => r.id); it.whichEntity = true; return; }
+      if (it.amount == null && byName.length === 1 || (/corp|cons/.test(it.kind) && it.amount == null && byName.length)) {
+        const ids = /corp|cons/.test(it.kind) ? byName.map(r => r.id) : [byName[0].id]; ids.forEach(id => { used.add(id); usedBy.set(id, it.entity); });
+        it.paid = { row: ids[0], rows: ids, how: ids.length > 1 ? `期限・名前（${ids.length}回に分けて）` : '期限・名前' }; it.paidAmount = byName.reduce((a, r) => a + r.out, 0); return;
+      }
+      // 源泉：給与を確定する前は、報酬の分しか額が分からない → 名前の合う出金が1つで、その額以上なら納付済み（額は出金の額）
+      if (it.kind === 'gensen' && it.amount != null && byName.length === 1 && byName[0].out >= it.amount) { used.add(byName[0].id); it.paid = { row: byName[0].id, rows: [byName[0].id], how: '期限・名前（給与分を含む額）' }; it.paidAmount = byName[0].out; return; }
       if (near.length && it.amount == null) { it.maybe = near.map(r => r.id); }
       if (near.length && it.amount != null) { it.maybe = near.map(r => r.id); it.diff = near.map(r => r.out - it.amount); }
     });
     items.forEach(it => {
       if (it.paid) it.status = '納付済み';
-      else if (it.due < today) it.status = it.maybe ? '納めたか確認' : '期限切れ';
+      // 銀行明細がまだその日まで無いなら「期限切れ」ではなく「明細待ち」（あわてさせない）
+      else if (it.due < today) it.status = it.maybe ? '納めたか確認' : (lastRow && it.due > lastRow ? '明細待ち' : '期限切れ');
       else { const d = C.days(it.due, today); it.status = d <= 7 ? 'もうすぐ' : '予定'; }
-      if (it.maybe && !it.paid) ask.push({ kind: 'taxPaid', item: it.kind + '|' + it.due + '|' + it.name, options: it.maybe, q: `「${it.name}」はこの出金で納めましたか？` });
+      if (it.maybe && !it.paid) ask.push({ kind: 'taxPaid', item: it.kind + '|' + it.due + '|' + it.name, options: it.maybe, q: it.whichEntity ? `「${it.name}」の納付はどれですか？（法人が2つあり、口座から見分けられません。設定で口座の持ち主を入れると、次からは自動になります）` : `「${it.name}」はこの出金で納めましたか？` });
     });
     // 税金の出金なのに、どの予定にも当たらないもの
-    taxRows.filter(r => !used.has(r.id) && !items.some(it => (it.maybe || []).includes(r.id))).forEach(r => ask.push({ kind: 'taxUnknown', row: r.id, q: '税金・保険料の出金ですが、予定表にありません。何の納付ですか？' }));
+    // 銀行が利息から引いた税（リソクゼイ）は納付ではないので聞かない
+    taxRows.filter(r => !used.has(r.id) && !items.some(it => (it.maybe || []).includes(r.id)) && !/リソク|リシ|利息|利子/.test(C.nfkc(r.desc || '')) && !D.some(x => x.type === 'taxok' && x.row === r.id)).forEach(r => ask.push({ kind: 'taxUnknown', row: r.id, q: '税金・保険料の出金ですが、予定表にありません。何の納付ですか？' }));
     return { items, ask };
   };
 

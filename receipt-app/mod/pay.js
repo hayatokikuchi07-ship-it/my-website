@@ -380,7 +380,7 @@
       const c = open.filter(inv => !paid.has(inv.id) && amtOK(r.out, inv.pay_amount) && inWin(r, inv)).sort((a, b) => near(a) - near(b));
       // 二重払い：もう払った請求書と、名前も金額も同じ出金がもう1回ある（同じ請求書を2回撮った、組戻し後の再送 など）
       const twice = open.filter(inv => paid.has(inv.id) && !dec('partial').some(x => x.invoice === inv.id) && amtOK(r.out, inv.pay_amount) && nameScore(r, inv) >= 0.5);
-      if (twice.length) { out.whatIs.push({ kind: 'doublePay', row: r.id, options: twice.map(x => x.id), q: `同じ請求書をもう払っています（${twice[0].paid_by_first || ''}）。二重払いですか？ 返ってきた振込の送り直しですか？` }); continue; }
+      if (twice.length) { out.whatIs.push({ kind: 'doublePay', row: r.id, options: twice.map(x => x.id), q: `この請求書は ${(() => { const f = bankRows.find(b => b.id === (paid.get(twice[0].id) || [])[0]); return f ? `${f.date.slice(5).replace('-', '/')} に ${f.out.toLocaleString()}円` : 'すでに'; })()} 払っています。同じ額をもう1回払っています。二重払いですか？ 返ってきた振込の送り直しですか？` }); continue; }
       if (c.length) { const sure = c.length > 1 && near(c[0]) <= 5 && near(c[1]) > 15; out.whatIs.push({ kind: 'bankGuess', row: r.id, options: sure ? [c[0].id] : c.map(x => x.id), q: sure ? '金額が同じで、期日がいちばん近い請求書があります。これの支払いですか？' : c.length === 1 ? '金額と日付が合う請求書があります。これの支払いですか？' : `金額と日付が合う請求書が ${c.length}枚 あります。どれですか？` }); continue; }
       // 名前ははっきり合うが金額が違う（一部払い・源泉の引き方の違い・手数料の扱い）→ 差額を見せて人に聞く
       const byName = open.filter(inv => openLeft(inv) && inv.pay_amount > 0 && inWin(r, inv) && nameScore(r, inv) >= 0.85).sort((a, b) => Math.abs(amtOf(a) - r.out) - Math.abs(amtOf(b) - r.out)).slice(0, 4);
@@ -398,10 +398,16 @@
       out.schedule.push(inv);
     });
     out.schedule.sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+    // 払い終わった請求書には、支払いに関係ない質問（期限が読めない等）はしない。お金に関わる質問（額・源泉・宛先）だけ残す
+    out.whatIs = out.whatIs.map(w => {
+      if (w.kind !== 'invoiceRead') return w; const inv = out.invoices.find(i => i.id === w.invoice); if (!inv || inv.status !== '支払い済み') return w;
+      // 登録番号の問題は払った後も消費税の控除に効くので残す
+      const q = w.q.split('／').filter(x => !/期限/.test(x)); return q.length ? Object.assign({}, w, { q: q.join('／') }) : null;
+    }).filter(Boolean);
     // フリーランス新法：受け取りから60日を超える期限は印（判断は人。設定で外せる）
     if (S.check60 !== false) out.invoices.forEach(inv => { if (inv.issue_date && inv.due_date && C.days(inv.due_date, inv.issue_date) > 60 && !CORP.test(inv.vendor || '')) inv.flags.push('60日を超える期限'); });
     out.balance = Bk.checkBalance(bankRows);
-    out.balance.forEach(b => out.whatIs.push({ kind: 'bankGap', row: b.row, q: b.q }));
+    out.balance.forEach(b => { if (!dec('gapok').some(x => x.row === b.row)) out.whatIs.push({ kind: 'bankGap', row: b.row, q: b.q }); });
     return out;
   };
   // 源泉の計算のもと：消費税が分けて書いてあれば税抜、なければ総額
