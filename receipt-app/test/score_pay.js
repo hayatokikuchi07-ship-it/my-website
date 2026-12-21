@@ -69,3 +69,21 @@ if (process.env.H) {
   console.log('請求書の質問', R.whatIs.filter(w => w.invoice).length, '件'); R.whatIs.filter(w => w.invoice).forEach(w => console.log('  ', w.invoice, w.q));
 }
 if (process.env.D) for (const [k, v] of Object.entries(key.bank_rows)) { const r = byAt.get(k); if (!r || v.kind !== 'invoice_payment' || R.matches.get(r.id)) continue; const w = R.whatIs.find(x => x.row === r.id); console.log(k, r.date, r.out, r.desc, '|', w && w.kind, (w && w.options || []).length, '| 正:', v.invoices.map(x => `${x}(${(inv.get(x) || {}).pay_amount},${(inv.get(x) || {}).status},${(inv.get(x) || {}).vendor})`).join(' ')); }
+// S=1：人が質問に正しく答えたとして（古い順に1問ずつ）、覚えた内容で残りがどれだけ自動になるか
+if (process.env.S) {
+  const st = { invoices, bankRows, paySettings: R._settingsIn || { vendors, entities: [{ name: '合同会社', words: ['合同会社アルプス山荘', '(同)アルプス山荘', 'アルプス山荘'] }, { name: '一般社団法人', words: ['一般社団法人', '(一社)', '山岳文化協会'] }] }, today: '2026-10-01', payDecisions: [] };
+  let answered = 0, guard = 0, R2 = R;
+  const pending = () => Object.entries(key.bank_rows).map(([k, v]) => [k, v, byAt.get(k)]).filter(([k, v, r]) => r && !R2.matches.get(r.id) && !(R2.bankKinds.get(r.id) && R2.bankKinds.get(r.id).by === '人') && R2.whatIs.some(w => w.row === r.id)).sort((a, b) => a[2].date.localeCompare(b[2].date));
+  while (guard++ < 300) {
+    const p = pending(); if (!p.length) break;
+    const [k, v, r] = p[0]; answered++;
+    if (v.kind === 'invoice_payment') {
+      st.payDecisions.push({ type: 'banklink', row: r.id, invoices: v.invoices });
+      v.invoices.forEach(id => { const ki = key.invoices[id]; if (ki && ki.paid_by.length > 1) st.payDecisions.push({ type: 'partial', invoice: id }); });
+    } else st.payDecisions.push({ type: 'bankkind', row: r.id, kind: v.kind });
+    R2 = P.compute(st);
+  }
+  let ok = 0, bad = [];
+  for (const [k, v] of Object.entries(key.bank_rows)) { const r = byAt.get(k); if (!r || v.kind !== 'invoice_payment') continue; const m = R2.matches.get(r.id); const nz = l => l.map(x => grp.has(x) && x > grp.get(x) ? grp.get(x) : x).sort().join(); if (m && nz(m.invoices) === nz(v.invoices)) ok++; else bad.push(`${k} ${m ? m.how + ' [' + m.invoices + ']' : 'なし'} ≠ [${v.invoices}]`); }
+  console.log(`人が答えた質問 ${answered}問 → 請求書の支払い行 正 ${ok} / 違う ${bad.length}`); bad.forEach(x => console.log('  ×', x));
+}

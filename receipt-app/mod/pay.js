@@ -136,7 +136,7 @@
     const pre = amountAt(/前払金?(充当|相殺)|前受金?(充当|相殺)|前払(い)?分/); res.prepayment_offset = pre ? Math.abs(pre) : 0;
     if (res.prepayment_offset && res.total != null) { const gross = amountAt(/税込合計|総合計|合計金額/, { not: /前払|充当|差引/ }); if (gross && gross - res.prepayment_offset === res.total) res.total = gross; }
     // 前回の残り（繰越）を含む請求
-    const carry = amountAt(/繰越(金額|額)?|前回(残|未入金)/); if (carry && carry > 0) res.problems.push(`前回の残り（繰越）${carry.toLocaleString()}円を含む請求です。前の月の請求書と合わせて確認してください`);
+    const carry = amountAt(/繰越(金額|額)?|前回(残|未入金)/); res.carry = carry > 0 ? carry : 0; if (carry && carry > 0) res.problems.push(`前回の残り（繰越）${carry.toLocaleString()}円を含む請求です。前の月の請求書と合わせて確認してください`);
     // 立替金・不課税（源泉のもとから外す）
     res.nontaxable = 0; lines.forEach(l => { if (/立替|不課税|\(非\)/.test(l) && !/対象|合計|小計|^不課税・立替等/.test(l)) { const v = yen(l.replace(/\d+\s*(個|枚|件|式|回)/g, ' ')).filter(x => x > 0); if (v.length) res.nontaxable += v[v.length - 1]; } });
     if (res.doc_type === 'credit_note' && res.total > 0) res.total = -res.total;
@@ -153,7 +153,7 @@
     const lineSum = Object.keys(res.taxable_by_rate).reduce((a, k) => a + res.taxable_by_rate[k] + (res.tax_by_rate[k] || 0), 0) + (res.nontaxable || 0);
     if (lineSum && res.total != null && Math.abs(lineSum - Math.abs(res.total)) > 0 && Math.abs(lineSum - Math.abs(res.total)) <= 2) res.problems.push(`税率ごとの合計と請求額が ${Math.abs(lineSum - Math.abs(res.total))}円 ずれています（端数の計算違い）`);
     // 取引先（発行元）
-    res.vendor = P.vendorOf(lines, toLine, ctx.vendors || []);
+    res.vendor = P.vendorOf(lines, toLine, ctx.vendors || [], [].concat(...(ctx.entities || []).map(e => e.words || [])));
     res.fee_vendor_pays = /(振込)?手数料は?\s*(当方|当社|弊社)\s*負担/.test(T);
     if (res.total == null) res.problems.push('請求額が読めません');
     // 宛先が自社の名前でない（よその会社あての請求書が紛れている）
@@ -167,7 +167,8 @@
   P.checkDigit = d13 => { const d = d13.split('').map(Number); let s = 0; for (let i = 1; i <= 12; i++) s += d[13 - i] * (i % 2 ? 1 : 2); return d[0] === 9 - (s % 9); };
 
   const CORP = /株式会社|\(株\)|有限会社|\(有\)|合同会社|一般社団法人|[^\s]法人|会社|商店|商会|工業|運輸|航空|ガス|燃料|石油|酒店|酒販|食品|フーズ|物産|クリーニング|リネン|サービス|不動産|Inc\.?|LLC|Ltd\.?|Co\.,?/i;
-  P.vendorOf = (lines, toLine, vendors) => {
+  P.vendorOf = (lines, toLine, vendors, ownWords) => {
+    const own = l => (ownWords || []).some(w => w && C.normName(l).includes(C.normName(w)));
     // 1) 取引先の一覧に載っている名前が文中にあれば、それ（いちばん確か）
     let best = null, bs = 0;
     const T = lines.join('\n');
@@ -179,7 +180,7 @@
     }
     if (best) return best;
     // 2) 会社らしい名前で、宛先の行ではないもの
-    const cand = lines.filter(l => l !== toLine && !/御中|様$|請求書|見積|納品/.test(l) && CORP.test(l) && l.length <= 40);
+    const cand = lines.filter(l => l !== toLine && !own(l) && !/御中|様$|請求書|見積|納品/.test(l) && CORP.test(l) && l.length <= 40);
     if (cand.length) return cand[0].replace(/^(発行元|請求元|From)[:：\s]*/i, '').replace(/\s*(TEL|電話|〒).*$/i, '').trim();
     // 3) 登録番号・住所・電話の直前の行（個人名のことが多い）
     const i = lines.findIndex(l => /登録番号|〒|TEL|電話/.test(l));
@@ -199,7 +200,18 @@
     const S = Object.assign(P.defaultSettings(), state.paySettings || {});
     const D = state.payDecisions || [];
     // 取引先の一覧から探す（一覧の名前に誤字がある前提で、似ていれば同じとみなす）
-    const vendorBy = n => { if (!n) return null; let b = null, bs = 0; for (const v of S.vendors) { const s = C.sim(v.name, n); if (s > bs) { bs = s; b = v; } } return bs >= 0.75 ? b : null; };
+    const LEGAL = /株式会社|\(株\)|（株）|有限会社|\(有\)|（有）|合同会社|\(同\)|一般社団法人|税理士法人|社会保険労務士事務所|事務所|\s/g;
+    const bare = n => C.normName(String(n || '').replace(LEGAL, ''));
+    // 同じ名前の別の請求書に書いてある登録番号を借りる（今回だけ番号が抜けている請求書のため）
+    const regByName = new Map(); (state.invoices || []).forEach(d => { const e = P.readInvoice(d.text, { entities: S.entities, vendors: S.vendors, uploaded_at: d.uploaded_at }); if (e.vendor && e.registration_no && e.registration_valid_format) regByName.set(C.normName(e.vendor), e.registration_no); });
+    const vendorBy = (n, reg) => {
+      if (!reg && n) reg = regByName.get(C.normName(n));
+      // 1) 登録番号（T番号）が同じ → 同じ取引先（名前の誤字・表記ゆれに強い）
+      if (reg) { const r = S.vendors.find(v => v.regNo && v.regNo === reg); if (r) return r; }
+      if (!n) return null; let b = null, bs = 0;
+      for (const v of S.vendors) { const s = Math.max(C.sim(v.name, n), C.sim(bare(v.name), bare(n))); if (s > bs) { bs = s; b = v; } }
+      return bs >= 0.75 ? b : null;
+    };
     const docs = (state.invoices || []).map(d => {
       const ext = d.manual ? Object.assign(P.readInvoice(d.text, { entities: S.entities, vendors: S.vendors, uploaded_at: d.uploaded_at }), d.manual) : P.readInvoice(d.text, { entities: S.entities, vendors: S.vendors, uploaded_at: d.uploaded_at });
       return Object.assign({}, d, { ext });
@@ -217,7 +229,12 @@
         const a = sorted[j]; if (dupOf.has(a.id)) continue;
         const sameVendor = a.ext.vendor && b.ext.vendor && C.sim(a.ext.vendor, b.ext.vendor) >= 0.6;
         const sameNo = a.ext.invoice_no && a.ext.invoice_no === b.ext.invoice_no && (sameVendor || !a.ext.vendor || !b.ext.vendor);
-        if (sameNo && a.ext.total !== b.ext.total) { supersede.set(b.id, a.id); continue; }
+        if (sameNo && a.ext.total !== b.ext.total) {
+          // 新しい方＝発行日が後／「再発行・差し替え」と書いてある方（アップロード順・ファイル名順はあてにしない）
+          const re = x => /再発行|差し?替え|訂正/.test(x.text.slice(0, 400)) ? 1 : 0;
+          const newer = (b.ext.issue_date || '') > (a.ext.issue_date || '') ? b : (a.ext.issue_date || '') > (b.ext.issue_date || '') ? a : re(a) > re(b) ? a : b;
+          const older = newer === a ? b : a; supersede.set(newer.id, older.id); continue;
+        }
         const sameAmt = a.ext.total != null && a.ext.total === b.ext.total && a.ext.issue_date && a.ext.issue_date === b.ext.issue_date && sameVendor;
         const textSame = C.sim(a.text.slice(0, 600), b.text.slice(0, 600)) >= 0.92;
         if (sameNo || sameAmt || textSame) { dupOf.set(b.id, a.id); break; }
@@ -229,11 +246,11 @@
     const whSeen = new Map(); docs.slice().sort((a, b) => String(a.ext.issue_date).localeCompare(String(b.ext.issue_date))).forEach(d => { if (d.ext.wh_on_invoice && d.ext.vendor) { const k = C.normName(d.ext.vendor); if (!whSeen.has(k)) whSeen.set(k, d.ext.issue_date); } });
     // 3. 支払う額
     docs.forEach(d => {
-      const e = d.ext, v = vendorBy(e.vendor) || {};
+      const e = d.ext, v = vendorBy(e.vendor, e.registration_no) || {};
       const ov = (state.payOverrides || {})[d.id] || {};
       const inv = { id: d.id, file: d.file || d.id, vendor: ov.vendor || e.vendor, entity: ov.entity || e.entity || (v.entity || null), doc_type: ov.doc_type || e.doc_type, invoice_no: e.invoice_no, issue_date: ov.issue_date || e.issue_date,
         due_date: ov.due_date || e.due_date || P.termsDue(v.terms, e.issue_date) || null, total: ov.total != null ? ov.total : e.total, currency: e.currency, tax_by_rate: e.tax_by_rate, registration_no: e.registration_no,
-        registration_valid_format: e.registration_valid_format, problems: e.problems.slice(), flags: [], status: '' };
+        registration_valid_format: e.registration_valid_format, carry: e.carry || 0, problems: e.problems.slice(), flags: [], status: '' };
       // 源泉：請求書に書いてあればそれ。なければ取引先の設定。設定がなければ候補の言葉で「確認して」
       let wh = 0;
       if (ov.withholding != null) wh = ov.withholding;
@@ -273,16 +290,22 @@
     });
     Bk.pairInternal(bankRows.filter(r => !out.bankKinds.has(r.id))).forEach(([o, i]) => { out.bankKinds.set(o, { kind: 'internal_transfer', by: '同じ日・同じ額の出と入' }); out.bankKinds.set(i, { kind: 'internal_transfer', by: '同じ日・同じ額の出と入' }); });
     const open = out.invoices.filter(x => x.status === '支払い待ち' && x.pay_amount != null && x.currency === 'JPY');
+    const usd = out.invoices.filter(x => x.status === '支払い待ち' && x.total != null && x.currency !== 'JPY');
     const paid = new Map(); // invoiceId -> [rowIds]
     const rowUsed = new Map(); // rowId -> [invoiceIds]
     const link = (rowId, invIds, how) => { rowUsed.set(rowId, (rowUsed.get(rowId) || []).concat(invIds)); invIds.forEach(id => paid.set(id, (paid.get(id) || []).concat(rowId))); out.matches.set(rowId, { invoices: invIds, how }); };
     linkDec.forEach(x => link(x.row, x.invoices, '人'));
+    // 一部だけ払った請求書の「残り」（人が「一部払い」と結んだもの）。残りは次の出金の候補に残す
+    const rowAmt = id => { const r = bankRows.find(b => b.id === id); return r ? (r.out || -r.in) : 0; };
+    const rest = inv => { const ids = paid.get(inv.id) || []; return inv.pay_amount - ids.reduce((a, id) => a + (((out.matches.get(id) || {}).invoices || []).length === 1 ? rowAmt(id) : inv.pay_amount), 0); };
+    const openLeft = inv => !paid.has(inv.id) || (dec('partial').some(x => x.invoice === inv.id) && rest(inv) > S.feeMax);
+    const amtOf = inv => paid.has(inv.id) ? rest(inv) : inv.pay_amount;
     const outs = bankRows.filter(r => (r.out > 0 || r.in > 0) && !rowUsed.has(r.id) && !(out.bankKinds.get(r.id) && out.bankKinds.get(r.id).by === '人' && out.bankKinds.get(r.id).kind !== 'invoice_payment'));
     // 人が「この出金はこの請求書」と答えたら、その名義（ｶ)ﾔﾏﾀﾞ…）を取引先の別名として覚える（freee の自動登録ルールと同じ考え方）
     const learned = new Map();
     linkDec.forEach(x => { const r = bankRows.find(b => b.id === x.row); const inv = out.invoices.find(i => i.id === (x.invoices || [])[0]); if (r && inv && inv.vendor) { const k = C.normName(inv.vendor); learned.set(k, (learned.get(k) || []).concat(r.desc)); } });
     out.learned = learned;
-    const vk = inv => { const v = vendorBy(inv.vendor) || {}; return [v.kana, inv.vendor, ...(v.alias || []), ...(learned.get(C.normName(inv.vendor || '')) || [])].filter(Boolean); };
+    const vk = inv => { const v = vendorBy(inv.vendor, inv.registration_no) || {}; return [v.kana, inv.vendor, ...(v.alias || []), ...(learned.get(C.normName(inv.vendor || '')) || [])].filter(Boolean); };
     const nameScore = (r, inv) => Math.max(0, ...vk(inv).map(n => { const a = Bk.kana(r.desc), b = Bk.kana(n); if (!a || !b) return 0; return Math.max(C.sim(a, b), b.length >= 3 && a.includes(b.slice(0, Math.min(6, b.length))) ? 0.9 : 0); }));
     const inWin = (r, inv) => { const d0 = inv.issue_date || inv.due_date; if (!d0) return true; const lo = C.days(r.date, d0) >= -S.dayBefore; const hi = C.days(r.date, inv.due_date || inv.issue_date) <= S.dayAfter; return lo && hi; };
     // 先方が手数料を引いた（少ない）／銀行が手数料を出金に含めた（多い）の両方を許す
@@ -304,10 +327,11 @@
     // b) 1行＝まとめて払った複数枚（同じ取引先の支払い待ちの組み合わせ）
     for (const r of outs) {
       if (rowUsed.has(r.id) || r.out <= 0) continue; const k = out.bankKinds.get(r.id); if (k && k.kind !== 'invoice_payment') continue;
-      const groups = new Map(); open.filter(inv => !paid.has(inv.id) && inv.pay_amount > 0 && inWin(r, inv) && nameScore(r, inv) >= 0.5).forEach(inv => { const key = C.normName(inv.vendor || ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(inv); });
+      // 取引先は一覧の名前でまとめる（OCRで「フ一ズ」「フーズ」と割れても同じ取引先）。返品伝票（マイナス）も相殺に使う
+      const groups = new Map(); open.filter(inv => openLeft(inv) && inv.pay_amount !== 0 && inWin(r, inv) && nameScore(r, inv) >= 0.5).forEach(inv => { const vm = vendorBy(inv.vendor, inv.registration_no); const key = vm ? 'v:' + vm.name : C.normName(inv.vendor || ''); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(inv); });
       for (const g of groups.values()) {
         if (g.length < 2 || g.length > 14) continue;
-        const hit = subset(g, r.out, S.feeMax); if (hit) { link(r.id, hit.map(x => x.id), `まとめ払い ${hit.length}枚`); break; }
+        const hit = subset(g.map(x => Object.assign({}, x, { pay_amount: amtOf(x) })), r.out, S.feeMax); if (hit) { link(r.id, hit.map(x => x.id), hit.some(x => x.pay_amount < 0) ? `まとめ払い ${hit.length}枚（返品を相殺）` : `まとめ払い ${hit.length}枚`); break; }
       }
     }
     // c) 分けて払った（複数行の合計＝1枚）
@@ -315,11 +339,52 @@
       const rs = outs.filter(r => !rowUsed.has(r.id) && r.out > 0 && r.out < inv.pay_amount && inWin(r, inv) && nameScore(r, inv) >= 0.5 && !(out.bankKinds.get(r.id) && out.bankKinds.get(r.id).kind !== 'invoice_payment'));
       if (rs.length >= 2 && rs.length <= 12) { const hit = subset(rs.map(r => ({ id: r.id, pay_amount: r.out })), inv.pay_amount, S.feeMax * 2); if (hit) hit.forEach(h => link(h.id, [inv.id], '分割払い')); }
     });
+    // b2) 総合振込（「ｿｳｺﾞｳﾌﾘｺﾐ 3ｹﾝ」のように件数が書いてある）→ 取引先をまたいで、件数と合計がぴったり合う組み合わせ
+    for (const r of outs) {
+      if (rowUsed.has(r.id) || r.out <= 0) continue;
+      const m = Bk.kana(r.desc).match(/(ソウゴウフリコミ|総合振込|ソウフリ)(\d+)ケ?ン?/); if (!m) continue; const n = +m[2];
+      const pool = open.filter(inv => !paid.has(inv.id) && inv.pay_amount > 0 && (inv.due_date ? Math.abs(C.days(r.date, inv.due_date)) <= 10 : inWin(r, inv))).slice(0, 22);
+      const hits = []; (function go(i, pick, sum) { if (hits.length > 1) return; if (pick.length === n) { if (Math.abs(sum - r.out) <= S.feeMax) hits.push(pick.slice()); return; } for (let j = i; j < pool.length; j++) { if (sum + pool[j].pay_amount > r.out + S.feeMax) continue; pick.push(pool[j]); go(j + 1, pick, sum + pool[j].pay_amount); pick.pop(); } })(0, [], 0);
+      if (hits.length === 1) { const d = r.out - hits[0].reduce((a, x) => a + x.pay_amount, 0); link(r.id, hits[0].map(x => x.id), d ? `総合振込 ${n}件（件数が一致・手数料 ${d}円 込み）` : `総合振込 ${n}件（件数と合計が一致）`); }
+      else if (hits.length > 1) out.whatIs.push({ kind: 'bankGuess', row: r.id, options: [...new Set([].concat(...hits).map(x => x.id))], q: `総合振込 ${n}件 の中身の候補が複数あります。どれとどれですか？` });
+    }
+    // b3) 外貨（Visaデビット等）：明細の「1,188.00USD」と請求額が同じで、名前が似ている
+    for (const r of outs) {
+      if (rowUsed.has(r.id) || r.out <= 0) continue; const m = nf(r.desc).match(/([\d,]+(?:\.\d+)?)\s*(USD|US\$)/i); if (!m) continue;
+      const fx = parseFloat(m[1].replace(/,/g, ''));
+      const c = usd.filter(inv => !paid.has(inv.id) && Math.abs(inv.total - fx) < 0.01 && C.sim(Bk.kana(r.desc).replace(/[\d.,]+USD/i, ''), Bk.kana(inv.vendor || '')) >= 0.3);
+      if (c.length === 1) { link(r.id, [c[0].id], `外貨 ${fx}USD（円 ${r.out.toLocaleString()}）`); c[0].jpy_paid = r.out; c[0].flags.push(`円での支払額 ${r.out.toLocaleString()}円（為替 ${(r.out / fx).toFixed(2)}円）`); }
+    }
+    // b4) 一部払いのあとの残り（人が「一部払い」と答えた請求書の残り＋同じ取引先の別の請求書）
+    for (const r of outs) {
+      if (rowUsed.has(r.id) || r.out <= 0) continue;
+      const c = open.filter(inv => paid.has(inv.id) && openLeft(inv) && nameScore(r, inv) >= 0.5); if (!c.length) continue;
+      for (const inv of c) {
+        const left = rest(inv); if (amtOK(r.out, left)) { link(r.id, [inv.id], `残り ${left.toLocaleString()}円`); break; }
+        const others = open.filter(o => o.id !== inv.id && !paid.has(o.id) && nameScore(r, o) >= 0.5 && inWin(r, o));
+        const hit = others.find(o => amtOK(r.out, left + o.pay_amount)); if (hit) { link(r.id, [inv.id, hit.id], `残り ${left.toLocaleString()}円 ＋ 1枚`); break; }
+      }
+    }
+    // b5) 繰越：今回の請求書に「前回の残り ○円」が入っている → 前回の請求書（その分だけ足りなかった）もこの出金で払い終わったことにする
+    for (const [rowId, m] of out.matches) {
+      if (m.invoices.length !== 1) continue; const cur = out.invoices.find(i => i.id === m.invoices[0]); if (!cur || !cur.carry) continue;
+      const prev = open.filter(o => o.id !== cur.id && paid.has(o.id) && (o.issue_date || '') < (cur.issue_date || '') && vendorBy(o.vendor, o.registration_no) === vendorBy(cur.vendor, cur.registration_no) && vendorBy(cur.vendor, cur.registration_no))
+        .filter(o => Math.abs(o.pay_amount - (paid.get(o.id) || []).reduce((a, id) => a + rowAmt(id), 0) - cur.carry) <= 0).sort((a, b) => String(b.issue_date).localeCompare(String(a.issue_date)))[0];
+      if (prev) { m.invoices.push(prev.id); paid.set(prev.id, paid.get(prev.id).concat(rowId)); rowUsed.set(rowId, rowUsed.get(rowId).concat(prev.id)); m.how += `＋前回の残り ${cur.carry.toLocaleString()}円`; }
+    }
     // d) 名前が読めない（ｶ)ﾔﾏ… が切れている等）けど、金額と日付だけで1つに決まる → 自動にせず「たぶんこれ」で人に聞く
     for (const r of outs) {
       if (rowUsed.has(r.id) || r.out <= 0) continue; const k = out.bankKinds.get(r.id); if (k && k.kind !== 'invoice_payment') continue;
-      const c = open.filter(inv => !paid.has(inv.id) && amtOK(r.out, inv.pay_amount) && inWin(r, inv));
-      if (c.length) out.whatIs.push({ kind: 'bankGuess', row: r.id, options: c.map(x => x.id), q: c.length === 1 ? '金額と日付が合う請求書があります。これの支払いですか？' : `金額と日付が合う請求書が ${c.length}枚 あります。どれですか？` });
+      // 期日にいちばん近いものを先頭に（毎月同じ額の口座振替など）
+      const near = inv => Math.abs(C.days(r.date, inv.due_date || inv.issue_date || r.date));
+      const c = open.filter(inv => !paid.has(inv.id) && amtOK(r.out, inv.pay_amount) && inWin(r, inv)).sort((a, b) => near(a) - near(b));
+      // 二重払い：もう払った請求書と、名前も金額も同じ出金がもう1回ある（同じ請求書を2回撮った、組戻し後の再送 など）
+      const twice = open.filter(inv => paid.has(inv.id) && !dec('partial').some(x => x.invoice === inv.id) && amtOK(r.out, inv.pay_amount) && nameScore(r, inv) >= 0.5);
+      if (twice.length) { out.whatIs.push({ kind: 'doublePay', row: r.id, options: twice.map(x => x.id), q: `同じ請求書をもう払っています（${twice[0].paid_by_first || ''}）。二重払いですか？ 返ってきた振込の送り直しですか？` }); continue; }
+      if (c.length) { const sure = c.length > 1 && near(c[0]) <= 5 && near(c[1]) > 15; out.whatIs.push({ kind: 'bankGuess', row: r.id, options: sure ? [c[0].id] : c.map(x => x.id), q: sure ? '金額が同じで、期日がいちばん近い請求書があります。これの支払いですか？' : c.length === 1 ? '金額と日付が合う請求書があります。これの支払いですか？' : `金額と日付が合う請求書が ${c.length}枚 あります。どれですか？` }); continue; }
+      // 名前ははっきり合うが金額が違う（一部払い・源泉の引き方の違い・手数料の扱い）→ 差額を見せて人に聞く
+      const byName = open.filter(inv => openLeft(inv) && inv.pay_amount > 0 && inWin(r, inv) && nameScore(r, inv) >= 0.85).sort((a, b) => Math.abs(amtOf(a) - r.out) - Math.abs(amtOf(b) - r.out)).slice(0, 4);
+      if (byName.length) out.whatIs.push({ kind: 'bankGuess', row: r.id, options: byName.map(x => x.id), amountDiff: byName.map(x => r.out - amtOf(x)), q: `名前が合う請求書はありますが、金額が ${(r.out - amtOf(byName[0])).toLocaleString()}円 違います。一部払い・源泉の引き方・手数料のどれかですか？` });
       else if (!k) out.whatIs.push({ kind: 'bankUnknown', row: r.id, q: 'この出金は何ですか？（請求書・給与・税金・カード引落…）' });
     }
     bankRows.forEach(r => { if (r.in > 0 && !rowUsed.has(r.id) && !out.bankKinds.has(r.id)) out.whatIs.push({ kind: 'bankUnknownIn', row: r.id, q: 'この入金は何ですか？' }); });
