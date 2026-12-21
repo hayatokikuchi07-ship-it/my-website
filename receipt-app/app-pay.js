@@ -15,7 +15,7 @@
   /* ---------- 計算（app.js の recompute から呼ばれる） ---------- */
   A.ext.recompute = (s) => {
     const st = s.pay || (s.pay = blankPay());
-    const pay = P.compute({ invoices: st.invoices, bankRows: st.bankRows, paySettings: st.settings, payDecisions: st.decisions, payOverrides: st.overrides, bankRules: st.bankRules, today: today() });
+    const pay = P.compute({ invoices: st.invoices, bankRows: st.bankRows, paySettings: Object.assign({}, st.settings, { accountEntity: (st.taxSettings || {}).accountEntity || {} }), payDecisions: st.decisions, payOverrides: st.overrides, bankRules: st.bankRules, today: today() });
     const months = [...new Set(st.attendance.map(r => (r.date || '').slice(0, 7)).filter(Boolean))].sort();
     ym = ym && months.includes(ym) ? ym : months[months.length - 1] || today().slice(0, 7);
     const payroll = st.employees.length ? W.compute({ employees: st.employees, attendance: st.attendance, payrollSettings: st.payrollSettings, payrollOverrides: st.payrollOverrides }, ym) : [];
@@ -55,9 +55,13 @@
     const grp = w => w.mod === 'payroll' ? 'payroll' : w.mod === 'tax' ? 'tax' : /^bank|doublePay/.test(w.kind) ? 'bank' : 'bills';
     const G = [['all', 'すべて'], ['bills', '請求書'], ['bank', '銀行明細'], ['payroll', '給与'], ['tax', '税金']];
     const cnt = k => k === 'all' ? X.asks.length : X.asks.filter(w => grp(w) === k).length;
-    const list = X.asks.filter(w => tf === 'all' || grp(w) === tf).sort((a, b) => pri(a) - pri(b));
+    let list = X.asks.filter(w => tf === 'all' || grp(w) === tf).sort((a, b) => pri(a) - pri(b));
+    // 何の入金か分からない入金が3件以上：1枚にまとめて、チェックした分を一度に「売上の入金」にする（1件ずつ聞かない）
+    const ins = list.filter(w => w.kind === 'bankUnknownIn' && !(st.bulkSkip || []).includes(w.row)); let bulk = '';
+    if (ins.length >= 3) { const insSet = new Set(ins.map(w => w.row)); list = list.filter(w => !(w.kind === 'bankUnknownIn' && insSet.has(w.row)));
+      bulk = `<div class="card"><div class="q">何の入金か分からない入金が ${ins.length}件あります。売上の入金でないものだけチェックを外して、まとめて決めてください。</div>${ins.map(w => `<label class="ev" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" data-bulkrow="${esc(w.row)}" checked>${rowHtml(w.row).replace(/^<div class="ev">|<\/div>$/g, '')}</label>`).join('')}<div class="row"><button class="btn pri" data-pa="bulkkind" data-kind="sales">チェックした入金を「売上の入金」にする</button></div><p class="muted">外したものは、あとで1件ずつ聞きます。</p></div>`; }
     return `<div class="chips">${G.filter(([k]) => cnt(k)).map(([k, l]) => `<button class="chip ${tf === k ? 'on' : ''}" data-tf="${k}">${l} ${cnt(k)}</button>`).join('')}</div>
-      <p class="muted">お金に関わるものから順に並べています。分からないものは飛ばして大丈夫です。</p>` + list.slice(0, 30).map((w, i) => `<div class="card"><div class="q">${esc(w.q)}</div>${askBody(w, i)}</div>`).join('') + (list.length > 30 ? `<p class="muted">ほか ${list.length - 30}件（答えると次が出ます）</p>` : '');
+      <p class="muted">お金に関わるものから順に並べています。分からないものは飛ばして大丈夫です。</p>` + bulk + list.slice(0, 30).map((w, i) => `<div class="card"><div class="q">${esc(w.q)}</div>${askBody(w, i)}</div>`).join('') + (list.length > 30 ? `<p class="muted">ほか ${list.length - 30}件（答えると次が出ます）</p>` : '');
   }
   const rowHtml = id => { const r = S().pay.bankRows.find(b => b.id === id); return r ? `<div class="ev">${md(r.date)}　${esc(r.desc)}　<b>${r.out ? '出金 ' + yen(r.out) : '入金 ' + yen(r.in)}</b>　<span class="muted">${esc(r.bank)}</span></div>` : ''; };
   const invHtml = id => { const i = A.X.pay.invoices.find(x => x.id === id); return i ? `<div class="ev"><b>${esc(i.vendor || '取引先？')}</b>　${yen(i.pay_amount)}　請求 ${md(i.issue_date)}・期限 ${md(i.due_date)}${i.invoice_no ? '　No.' + esc(i.invoice_no) : ''}</div>` : ''; };
@@ -158,7 +162,15 @@
     ${accts.length ? `<div class="card"><b>口座の持ち主（法人）</b><p class="muted">税金の出金がどちらの法人の分かを、口座で見分けます。</p>${accts.map(a => `<label class="f"><span>${esc(a)}</span><select data-acct="${esc(a)}"><option value="">（分からない）</option>${ps.entities.map(e => `<option ${(st.taxSettings.accountEntity || {})[a] === e.name ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>`).join('')}</div>` : ''}
     <div class="card"><b>振込元の口座（振込データに入ります）</b>
       ${fld('code', '依頼人コード（10桁・銀行から通知）', '0000000000')}${fld('name', '依頼人名（半角カナ）', 'ｺﾞｳﾄﾞｳｶﾞｲｼﾔ…')}${fld('bank', '銀行コード（4桁）', '0000')}${fld('branch', '支店コード（3桁）', '000')}${fld('type', '種目（1=普通・2=当座）', '1')}${fld('number', '口座番号（7桁）', '0000000')}</div>
-    <div class="card"><b>給与</b><label class="f"><span>最低賃金（時給・円）　事業所の都道府県の額</span><input type="number" id="minwage" value="${esc(st.payrollSettings.minWage || '')}" inputmode="numeric"></label>
+    <div class="card"><b>給与（会社の決まり）</b>${(() => { const W0 = st.payrollSettings; const DW = '日月火水木金土'; const hm = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; const sa = W0.shiftAllowance || {};
+      return `<label class="f"><span>最低賃金（時給・円）　事業所の都道府県の額</span><input type="number" id="minwage" value="${esc(W0.minWage || '')}" inputmode="numeric"></label>
+      <div class="f"><span>月給の人の所定労働日</span><div class="chips">${[...DW].map((d, i) => `<label class="chip"><input type="checkbox" data-pdow="${i}" ${W0.schedDow.includes(i) ? 'checked' : ''}> ${d}</label>`).join('')}</div></div>
+      <label class="f"><span>始業・終業（遅刻・早退の判定）</span><span class="row"><input id="pstart" value="${hm(W0.schedStart)}" inputmode="numeric" style="width:6em"> 〜 <input id="pend" value="${hm(W0.schedEnd)}" inputmode="numeric" style="width:6em"></span></label>
+      <label class="f"><span>月平均の所定労働時間（時間単価の分母）</span><input type="number" id="pavg" value="${esc(W0.avgMonthlyHours)}" inputmode="decimal"></label>
+      <label class="f"><span>時間単価に入れる手当（名前の一部を「|」で区切る）</span><input id="punit" value="${esc(W0.unitAllowances)}"></label>
+      <label class="f"><span>会社の休日（所定日に数えない日。例 2026-12-31。複数は「,」）</span><input id="phol" value="${esc((W0.companyHolidays || []).join(','))}"></label>
+      <label class="f"><span>勤務1回ごとの手当（例：所属「夜間フロント」に 2000円・深夜を含む勤務だけ）</span><span class="row"><input id="psarole" placeholder="所属の言葉" value="${esc(sa.role || '')}" style="width:9em"> <input id="psaamt" type="number" placeholder="円" value="${esc(sa.perShift || '')}" inputmode="numeric" style="width:6em"></span></label>
+      <label class="f"><span>住民税が空欄なら確認する入社日（この日以降の入社）</span><input id="presnew" type="date" value="${esc(W0.residentNewHireSince || '')}"></label>`; })()}
       <p class="muted">割増率・週40時間・所定日・通勤手当の非課税の表・保険料率・税額表も設定で持っています（法律や料率が変わったら、ここだけ直します）。</p></div>
     <button class="btn pri" data-pa="vendsave">保存</button>`;
   }
@@ -190,7 +202,16 @@
     if (a === 'partial') { dec({ type: 'banklink', row: ds.row, invoices: [ds.inv] }); dec({ type: 'partial', invoice: ds.inv }); A.log(ds.row, '銀行明細', '', '一部払い ' + ds.inv); return A.commit('一部払いとして結びました（残りは支払い待ちのまま）'); }
     if (a === 'double') { dec({ type: 'bankkind', row: ds.row, kind: 'other', note: '二重払い ' + ds.inv }); st.doublePaid = (st.doublePaid || []).concat({ row: ds.row, invoice: ds.inv, at: A.now(), by: who }); A.log(ds.row, '二重払い', '', ds.inv); return A.commit('二重払いとして記録しました。返金の入金が来たら「返金」にしてください'); }
     if (a === 'resend') { dec({ type: 'banklink', row: ds.row, invoices: [ds.inv] }); A.log(ds.row, '送り直し', '', ds.inv); return A.commit('送り直しとして結びました'); }
-    if (a === 'vendsave') { const el = document.querySelector('#entwords'); if (el) st.settings.entities = el.value.split('\n').map(l => l.split(/[:：]/)).filter(x => x[0] && x[0].trim()).map(([n, w]) => ({ name: n.trim(), words: (w || n).split(/[,、]/).map(x => x.trim()).filter(Boolean) })); const f = {}; document.querySelectorAll('[data-from]').forEach(x => { f[x.dataset.from] = x.value.trim(); }); st.settings.from = f; const ae = {}; document.querySelectorAll('[data-acct]').forEach(x => { if (x.value) ae[x.dataset.acct] = x.value; }); st.taxSettings.accountEntity = ae; const mw = document.querySelector('#minwage'); if (mw && mw.value) st.payrollSettings.minWage = +mw.value; A.log('払う', '設定を保存', '', ''); return A.commit('保存しました'); }
+    if (a === 'vendsave') { const el = document.querySelector('#entwords'); if (el) st.settings.entities = el.value.split('\n').map(l => l.split(/[:：]/)).filter(x => x[0] && x[0].trim()).map(([n, w]) => ({ name: n.trim(), words: (w || n).split(/[,、]/).map(x => x.trim()).filter(Boolean) })); const f = {}; document.querySelectorAll('[data-from]').forEach(x => { f[x.dataset.from] = x.value.trim(); }); st.settings.from = f; const ae = {}; document.querySelectorAll('[data-acct]').forEach(x => { if (x.value) ae[x.dataset.acct] = x.value; }); st.taxSettings.accountEntity = ae; const mw = document.querySelector('#minwage'); if (mw && mw.value) st.payrollSettings.minWage = +mw.value;
+      { const W0 = st.payrollSettings, q = s => document.querySelector(s), tm = v => { const m = String(v || '').match(/(\d{1,2})\D?(\d{2})?/); return m ? +m[1] * 60 + +(m[2] || 0) : null; };
+        const dows = [...document.querySelectorAll('[data-pdow]')]; if (dows.length) W0.schedDow = dows.filter(x => x.checked).map(x => +x.dataset.pdow);
+        if (q('#pstart') && tm(q('#pstart').value) != null) W0.schedStart = tm(q('#pstart').value); if (q('#pend') && tm(q('#pend').value) != null) W0.schedEnd = tm(q('#pend').value);
+        if (q('#pavg') && +q('#pavg').value) W0.avgMonthlyHours = +q('#pavg').value; if (q('#punit')) W0.unitAllowances = q('#punit').value.trim() || W0.unitAllowances;
+        if (q('#phol')) W0.companyHolidays = q('#phol').value.split(/[,、\s]+/).map(x => x.trim()).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x));
+        if (q('#psarole')) W0.shiftAllowance = q('#psarole').value.trim() && +q('#psaamt').value ? { role: q('#psarole').value.trim(), perShift: +q('#psaamt').value, nightOnly: true } : null;
+        if (q('#presnew')) W0.residentNewHireSince = q('#presnew').value || null; } A.log('払う', '設定を保存', '', ''); return A.commit('保存しました'); }
+    if (a === 'bulkkind') { const rows = [...document.querySelectorAll('[data-bulkrow]')]; const on = rows.filter(x => x.checked).map(x => x.dataset.bulkrow); const off = rows.filter(x => !x.checked).map(x => x.dataset.bulkrow);
+      on.forEach(row => { dec({ type: 'bankkind', row, kind: ds.kind }); A.log(row, '銀行明細の種類（まとめて）', '', KJ[ds.kind]); }); st.bulkSkip = (st.bulkSkip || []).concat(off); return A.commit(`${on.length}件を${KJ[ds.kind]}にしました${off.length ? `（${off.length}件はあとで聞きます）` : ''}`); }
     if (a === 'kind') { dec({ type: 'bankkind', row: ds.row, kind: ds.kind }); A.log(ds.row, '銀行明細の種類', '', KJ[ds.kind]); return A.commit(KJ[ds.kind] + 'にしました'); }
     if (a === 'taxok') { dec({ type: 'taxok', row: ds.row }); A.log(ds.row, '税金の出金', '', '予定外の納付'); return A.commit(); }
     if (a === 'gapok') { dec({ type: 'gapok', row: ds.row }); return A.commit(); }

@@ -16,7 +16,6 @@
   const dowOf = d => new Date(d + 'T00:00:00Z').getUTCDay();
   const addDay = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10);
   const lastDay = ym => { const [y, m] = ym.split('-').map(Number); return `${ym}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`; };
-  const nameKey = s => nf(s).replace(/[\s　]/g, '');
 
   /* ---------- 設定（会社が決めること・国が毎年変えること） ---------- */
   W.defaultSettings = () => ({
@@ -29,7 +28,10 @@
     nightFrom: 22 * 60, nightTo: 5 * 60,
     prorate: 'scheduled',                 // 入退社の月：'scheduled'（所定日数割り）/'calendar'（暦日割り）
     over45: 2700,                         // 36協定の目安（月45時間）を超えたら知らせる
-    minWage: 1023,                        // 最低賃金（要確認：事業所の都道府県の額に置き換える）
+    minWage: 1023,                        // 最低賃金（要確認：事業所の都道府県の額に置き換える）。日給の人は日給÷8で比べる
+    companyHolidays: [],                  // 会社が決めた休みの日（例：'2026-12-31'）。月給の所定日数に数えない。出勤しても休日割増はなし
+    shiftAllowance: null,                 // 例：{ role: '夜間フロント', perShift: 2000, nightOnly: true }（所属にroleを含む人に、深夜を含む勤務1回ごと）
+    residentNewHireSince: null,           // 例：'2026-06-01'。これ以降の入社で住民税が空欄なら確認（null＝月給の人の空欄だけ確認）
     guide: { dayMin: 480, cancelSameDay: 50, cancelPriorDay: 0 },
     commute: { public: 150000, byKm: [[2, 0], [10, 4200], [15, 7300], [25, 13500], [35, 19700], [45, 25900], [55, 32300], [Infinity, 38700]], note: '要確認：国税庁の最新の表（令和7年改正）' },
     insurance: [
@@ -76,93 +78,164 @@
     return null;
   };
 
-  /* ---------- 従業員の一覧（CSV）。列名で探す ---------- */
+  /* ---------- 名前の照合：空白・全角半角・旧字体（髙→高、齋/斎→斉）・カナ読み・姓だけ ---------- */
+  const OLD = { '髙': '高', '齋': '斉', '斎': '斉', '齊': '斉', '﨑': '崎', '邊': '辺', '邉': '辺', '濵': '浜', '濱': '浜', '德': '徳', '櫻': '桜', '國': '国', '澤': '沢', '廣': '広', '藏': '蔵', '眞': '真' };
+  const nameKey = s => nf(s).replace(/[\s　・]/g, '').replace(/./g, c => OLD[c] || c);
+  const kanaKey = s => nameKey(s).replace(/[ァ-ン]/g, c => c).replace(/[ぁ-ん]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+  W.findEmp = (emps, name, code) => {
+    const live = emps.filter(e => !e.dupOf);
+    if (code) { const c = nf(code); const e = live.find(x => (x.code && nf(x.code) === c) || nf(x.id) === c); if (e) return e; }
+    if (!name || !nf(name)) return null; const k = nameKey(name), kk = kanaKey(name);
+    return live.find(e => nameKey(e.name) === k) || live.find(e => e.kana && kanaKey(e.kana) === kk)
+      || (() => { const l = live.filter(e => nameKey(e.name).startsWith(k) && k.length >= 2); return l.length === 1 ? l[0] : null; })() || null; // 姓だけ（一人に決まるときだけ）
+  };
+
+  /* ---------- 従業員の一覧（CSV）。列名で探す（会社・ソフトごとに列名が違う前提） ---------- */
   W.readEmployees = text => {
     const rows = C.parseCSV(String(text).replace(/^\uFEFF/, '')).filter(r => r.some(x => nf(x)));
     const h = rows[0].map(nf); const col = re => h.findIndex(x => re.test(x)); const at = (r, re) => { const i = col(re); return i >= 0 ? nf(r[i]) : ''; };
     const list = [];
     rows.slice(1).forEach(r => {
-      const name = at(r, /^氏名|^名前/); if (!name) return;
-      const kubun = at(r, /雇用区分|区分/), form = at(r, /給与形態|支給形態/);
+      const name = at(r, /^氏名$|^氏名|^名前|^従業員名/) || (at(r, /^姓$/) + ' ' + at(r, /^名$/)).trim(); if (!name) return;
+      const kana = at(r, /フリガナ|カナ氏名|^カナ$/) || (at(r, /^セイ$/) + ' ' + at(r, /^メイ$/)).trim();
+      const kubun = at(r, /雇用区分|雇用形態|区分/), form = at(r, /給与形態|支給形態|支給区分/);
       const join = W.date(at(r, /入社/), 2026), leave = W.date(at(r, /退職/), 2026);
       const y0 = (join || '2026').slice(0, 4);
-      const basis = /役員/.test(kubun) ? 'officer' : /委託|請求/.test(kubun + form) ? 'contractor' : /時給/.test(form) ? 'hourly' : /日給/.test(form) ? 'daily' : 'monthly';
-      const r2 = at(r, /時給2|業務2/); const rates = {}; if (r2) { const m = r2.match(/^(\D+?)\s*([\d,]+)/); if (m) rates[m[1].trim()] = W.money(m[2]); }
+      const basis = /役員/.test(kubun + form) ? 'officer' : /委託|請求/.test(kubun + form) ? 'contractor' : /時給/.test(form) ? 'hourly' : /日給/.test(form) ? 'daily' : 'monthly';
+      const r2 = at(r, /時給2|業務2|単価\(別|別業務/); const rates = {}; if (r2) { const m = r2.match(/^(\D+?)\s*([\d,]+)/); if (m) rates[m[1].trim()] = W.money(m[2]); }
       const allowances = [];
       for (let k = 1; k <= 6; k++) { const n = at(r, new RegExp(`手当${k}名称`)), v = at(r, new RegExp(`手当${k}金額`)); if (n && v) allowances.push({ name: n, amount: W.money(v), perNight: /泊/.test(v + n), perDay: /日/.test(v) && !/泊/.test(v + n) }); }
-      const cm = at(r, /^通勤手当/), method = at(r, /通勤方法/), km = W.money(at(r, /距離/));
-      const hrs = at(r, /所定労働時間/);
+      // 「役職手当」「家族手当」のように、手当が1列ずつの一覧
+      h.forEach((x, i) => { if (/手当$/.test(x) && !/^手当\d|固定残業|通勤/.test(x) && nf(r[i])) allowances.push({ name: x, amount: W.money(r[i]), perNight: /泊/.test(nf(r[i]) + x), perDay: /日/.test(nf(r[i])) && !/泊/.test(nf(r[i]) + x) }); });
+      const cmM = at(r, /^通勤手当$|通勤費\(月額\)|通勤手当\(月/), cmD = at(r, /通勤費\(日額\)|通勤手当\(日/), method = at(r, /通勤方法|交通手段/), km = W.money(at(r, /距離/));
+      const cm = cmM || (cmD ? cmD + '/日' : '');
+      const hrs = at(r, /所定労働時間|所定時間/);
       const res6 = at(r, /住民税\(6月\)|住民税.*6月/), res7 = at(r, /住民税\(7月|住民税.*7月/);
-      const std = W.money(at(r, /標準報酬/));
+      const std = W.money(at(r, /標準報酬|健保等級|等級/));
+      const fxA = W.money(at(r, /固定残業代|固定残業手当/));
       const emp = {
-        id: at(r, /社員番号|従業員番号|^ID$/) || name, name: name.replace(/\s+/g, ' '), kana: at(r, /フリガナ|カナ/), kubun, job: at(r, /職種/), join, leave, basis,
-        amount: W.money(at(r, /基本給|時給|日給|金額/)), rates, allowances,
-        fixedOT: W.money(at(r, /固定残業代/)) ? { amount: W.money(at(r, /固定残業代/)), hours: W.money(at(r, /固定残業時間/)) || 0 } : null,
+        id: nf(at(r, /社員番号|従業員番号|従業員コード|社員コード|^ID$/)) || name, name: name.replace(/\s+/g, ' '), kana, kubun, job: at(r, /職種|所属|部署/), join, leave, basis,
+        amount: W.money(at(r, /基本給|^時給|^日給|単価$|^単価|金額/)), rates, allowances,
+        fixedOT: fxA ? { amount: fxA, hours: W.money(at(r, /固定残業時間|固定残業\(時間\)/)) || 0 } : null,
         commute: cm ? { amount: W.money(cm), perDay: /日/.test(cm), method: /電車|バス|定期|鉄道|公共/.test(method) ? 'public' : /車|カー|自家用|自転車|バイク|二輪/.test(method) ? 'car' : /徒歩/.test(method) ? 'walk' : '', km } : null,
         dailyHours: W.money(hrs) || 8, deemed: /みなし/.test(hrs) || /ガイド/.test(at(r, /職種/)) && basis === 'daily',
         deps: W.money(at(r, /扶養/)) || 0,
         resident: { june: /普通/.test(res6) ? 0 : W.money(res6), other: /普通/.test(res7) ? 0 : W.money(res7), normal: /普通/.test(res6 + res7), blank: !res6 && !res7 },
         koyo: /^加入/.test(at(r, /雇用保険/)), shaho: /^加入/.test(at(r, /社会保険/)), healthStd: std,
         dorm: W.money(at(r, /寮費/)) || 0, meal: W.money(at(r, /食費/)) || 0, dormFrom: W.date(at(r, /入寮/), y0), dormTo: W.date(at(r, /退寮/), y0),
-        code: at(r, /勤怠コード|打刻コード/), memo: at(r, /備考|メモ/)
+        code: at(r, /勤怠コード|打刻コード/), birth: W.date(at(r, /生年月日/)), memo: at(r, /備考|メモ/)
       };
-      // 同じ人の二重登録（勤怠コードが同じ／名前とフリガナが同じ）。後の行を対象外にして知らせる
-      const dup = list.find(e => (emp.code && e.code === emp.code) || (nameKey(e.name) === nameKey(emp.name) && nameKey(e.kana) === nameKey(emp.kana)));
-      if (dup) emp.dupOf = dup.id;
+      // 同じ人の二重登録（勤怠コードが同じ／名前とフリガナが同じ／名前と生年月日が同じ）。後の行を対象外にして、両方に知らせる
+      const dup = list.find(e => (emp.code && e.code === emp.code) || (nameKey(e.name) === nameKey(emp.name) && (kanaKey(e.kana) === kanaKey(emp.kana) || (e.birth && e.birth === emp.birth))));
+      if (dup) { emp.dupOf = dup.id; dup.hasDup = emp.id; }
       list.push(emp);
     });
     return list;
   };
 
-  /* ---------- 勤怠（クラウド勤怠CSV／手入力のシフト表／ガイドのツアー記録）。形は自動で見分ける ---------- */
+  /* ---------- 勤怠：形は自動で見分ける ---------- */
+  // ① クラウド勤怠（1行=1人1日）② シフト表（1行=1日、列=人）③ 手入力の表（■で人が変わる）④ シフトアプリ（ISOの日時）⑤ 紙のタイムカードのOCR ⑥ ガイドのツアー記録
   W.readAttendance = (text, employees, file) => {
     text = String(text).replace(/^\uFEFF/, '').replace(/\r/g, '');
-    const lines = text.split('\n');
-    const emps = (employees || []).filter(e => !e.dupOf);
-    const byName = n => { const k = nameKey(n); return emps.find(e => nameKey(e.name) === k) || emps.find(e => nameKey(e.kana) === k) || null; };
+    const lines = text.split('\n'); const emps = employees || [];
     const out = []; file = file || 'file';
-    const hi = lines.findIndex(l => /従業員番号|社員番号|勤怠コード/.test(l) && /出勤/.test(l) && /退勤/.test(l));
-    if (hi >= 0) { // クラウド勤怠（KING OF TIME・ジョブカン風）。1行目にタイトルがあることも
-      const rows = C.parseCSV(lines.slice(hi).join('\n')); const h = rows[0].map(nf); const c = re => h.findIndex(x => re.test(x));
-      const ci = c(/従業員番号|社員番号|勤怠コード/), ni = c(/氏名/), di = c(/^日付/), ki = c(/勤怠区分|区分/), ji = c(/業務|職種/), si = c(/^出勤/), ei = c(/^退勤/), mi = c(/備考/);
-      const bs = h.map((x, i) => /休憩\d*開始/.test(x) ? i : -1).filter(i => i >= 0), be = h.map((x, i) => /休憩\d*終了/.test(x) ? i : -1).filter(i => i >= 0);
-      const bmi = c(/^休憩(時間)?$/);
+    const who = (name, code) => { const e = W.findEmp(emps, name, code); return e ? e.id : null; };
+    const yearOf = (text.match(/(20\d{2})\s*[年\/]/) || [])[1] || '2026';
+    const rec = (o) => out.push(Object.assign({ breaks: null, breakMin: null, job: '', memo: '', typo: false }, o));
+    // 「9-14」「930-15」「17-21時半」「18:00-25:30」「22-翌0:30」「10-17(45)」→ 出勤・退勤・休憩（分）
+    const cell = c => { const t = nf(c); const m = t.match(/^(.+?)\s*[-~〜～–]\s*(.+?)(?:\((\d+)\))?$/); if (!m) return null; const fix = s => s.replace(/時半$/, ':30').replace(/時$/, ':00'); return { start: fix(m[1]), end: fix(m[2]), breakMin: m[3] != null ? +m[3] : null }; };
+    const kindOf = s => /^(有|有給|有休|年休)/.test(s) ? 'paid_leave' : /^(欠|欠勤)/.test(s) ? 'absence' : /^(休|公休|-|－)$/.test(s) || !s ? 'off' : 'work';
+    const hdr = re => lines.findIndex(l => re.test(nf(l)));
+    // ④ シフトアプリ（start_at / end_at が ISO の日時）
+    if (/start_at|開始日時/.test(lines[0]) && /end_at|終了日時/.test(lines[0])) {
+      const rows = C.parseCSV(text); const h = rows[0].map(nf); const c = re => h.findIndex(x => re.test(x));
+      const ni = c(/staff_name|氏名/), ki = c(/kana|カナ/), ri = c(/^role$|業務|職種/), si = c(/start_at|開始/), ei = c(/end_at|終了/), bi = c(/break|休憩/), sti = c(/status|状態/), mi = c(/memo|備考/), idi = c(/shift_id|^id$/), ci = c(/staff_code|従業員コード|社員番号/);
+      const local = iso => { const d = new Date(iso); if (isNaN(d)) return null; const j = new Date(d.getTime() + 9 * 3600e3); return { date: j.toISOString().slice(0, 10), min: j.getUTCHours() * 60 + j.getUTCMinutes() }; };
       rows.slice(1).forEach((r, k) => {
-        if (!r.some(x => nf(x))) return; const code = nf(r[ci]);
-        const emp = emps.find(e => e.code && e.code === code) || byName(r[ni]); const date = W.date(r[di]); if (!date) return;
-        const kind = /有休|有給/.test(r[ki]) ? 'paid_leave' : /欠勤/.test(r[ki]) ? 'absence' : /休/.test(nf(r[ki])) && !nf(r[si]) ? 'off' : 'work';
-        const breaks = bs.map((b, i) => [nf(r[b]), nf(r[be[i]])]).filter(p => p[0] || p[1]);
-        out.push({ key: `${file}#${hi + k + 2}`, src: 'cloud', emp: emp ? emp.id : null, name: nf(r[ni]), date, kind, job: ji >= 0 ? nf(r[ji]) : '', start: nf(r[si]), end: nf(r[ei]),
-          breaks: breaks.length ? breaks : null, breakMin: bmi >= 0 ? W.breakMin(r[bmi]) : null, memo: mi >= 0 ? nf(r[mi]) : '', typo: typoIn(r[si]) || typoIn(r[ei]) });
+        if (!r.some(x => nf(x))) return; const st = nf(r[sti]);
+        if (/cancel|取消|キャンセル/i.test(st)) return;
+        const name = nf(r[ni]) || nf(r[ki]); const emp = who(nf(r[ni]), ci >= 0 ? r[ci] : null) || who(nf(r[ki]));
+        if (/paid|有給|有休/i.test(st)) { const d = W.date(r[si]) || W.date(nf(r[si]).slice(0, 10)); if (d) rec({ key: `${file}#${k + 2}`, src: 'app', emp, name, date: d, kind: 'paid_leave' }); return; }
+        const a = local(nf(r[si])), b = local(nf(r[ei])); if (!a) return;
+        const endMin = b ? b.min + C.days(b.date, a.date) * 1440 : null;
+        rec({ key: `${file}#${k + 2}`, src: 'app', emp, name, date: a.date, kind: 'work', job: nf(r[ri]), start: `${Math.floor(a.min / 60)}:${pad(a.min % 60)}`, end: endMin == null ? '' : `${Math.floor(endMin / 60)}:${pad(endMin % 60)}`, breakMin: bi >= 0 && nf(r[bi]) !== '' ? +nf(r[bi]) : null, memo: (idi >= 0 ? 'id:' + nf(r[idi]) + ' ' : '') + (mi >= 0 ? nf(r[mi]) : '') });
       });
       return out;
     }
-    if (/実施日|ツアー/.test(lines[0]) && /ガイド/.test(lines[0])) { // ガイドのツアー記録
+    // ⑤ 紙のタイムカードのOCR（「氏名 ○○」「2026年 11月分」「日 曜 出勤 退勤 休憩」）
+    if (/タイムカード/.test(text) && /出勤/.test(text) && !/,/.test(lines.find(l => /出勤/.test(l)) || '')) {
+      let y = yearOf, mo = null, name = '';
+      lines.forEach((l, k) => {
+        const t = nf(l); let m;
+        if ((m = t.match(/(20\d{2})\s*年\s*(\d{1,2})\s*月/))) { y = m[1]; mo = +m[2]; return; }
+        if ((m = t.match(/^氏名\s+(.+?)(\s{2,}|\s+No\.|$)/))) { name = m[1].trim(); return; }
+        if (!mo || !(m = t.match(/^(\d{1,2})\s+[日月火水木金土]\s*(.*)$/))) return;
+        const parts = m[2].trim().split(/\s+/).filter(Boolean); if (!parts.length) return;
+        const date = `${y}-${pad(mo)}-${pad(m[1])}`;
+        if (/有|欠|休/.test(parts[0]) && !/\d/.test(parts[0])) { rec({ key: `${file}#${k + 1}`, src: 'card', emp: who(name), name, date, kind: kindOf(parts[0]) }); return; }
+        const s = parts[0], e = /^[-－—–]+$/.test(parts[1] || '') ? '' : parts[1] || '';
+        rec({ key: `${file}#${k + 1}`, src: 'card', emp: who(name), name, date, kind: 'work', start: s, end: e, breakMin: parts[2] != null ? W.breakMin(parts[2]) : null, typo: typoIn(s) || typoIn(e) });
+      });
+      return out;
+    }
+    // ① クラウド勤怠
+    const hi = hdr(/(従業員番号|社員番号|勤怠コード|従業員コード|社員コード|スタッフコード)/);
+    if (hi >= 0 && /出勤/.test(lines[hi]) && /退勤/.test(lines[hi])) {
+      const rows = C.parseCSV(lines.slice(hi).join('\n')); const h = rows[0].map(nf); const c = re => h.findIndex(x => re.test(x));
+      const ci = c(/従業員番号|社員番号|勤怠コード|従業員コード|社員コード|スタッフコード/), ni = c(/氏名|名前/), di = c(/^日付|^勤務日/), ki = c(/勤怠区分|^区分/), ji = c(/業務|職種/), si = c(/^出勤/), ei = c(/^退勤/), mi = c(/備考/);
+      const bs = h.map((x, i) => /休憩.*開始/.test(x) ? i : -1).filter(i => i >= 0), be = h.map((x, i) => /休憩.*終了/.test(x) ? i : -1).filter(i => i >= 0);
+      const bmi = c(/^休憩(時間)?(\(分\))?$/);
+      rows.slice(1).forEach((r, k) => {
+        if (!r.some(x => nf(x))) return; const date = W.date(r[di]); if (!date) return; // 「合計」行は日付が無いので読まない
+        const s = nf(r[si]), e = nf(r[ei]), kv = (ki >= 0 ? nf(r[ki]) : '') + (!s && !e && mi >= 0 ? nf(r[mi]) : '');
+        const kind = /有休|有給/.test(kv) ? 'paid_leave' : /欠勤/.test(kv) ? 'absence' : (!s && !e) ? 'off' : 'work';
+        const breaks = bs.map((b, i) => [nf(r[b]), nf(r[be[i]])]).filter(p => p[0] || p[1]);
+        rec({ key: `${file}#${hi + k + 2}`, src: 'cloud', emp: who(r[ni], r[ci]), name: nf(r[ni]), date, kind, job: ji >= 0 ? nf(r[ji]) : '', start: s, end: e,
+          breaks: breaks.length ? breaks : null, breakMin: bmi >= 0 && nf(r[bmi]) !== '' ? W.breakMin(r[bmi]) : null, memo: mi >= 0 ? nf(r[mi]) : '', typo: typoIn(s) || typoIn(e) });
+      });
+      return out;
+    }
+    // ⑥ ガイドのツアー記録
+    if (/実施日|ツアー/.test(lines[0]) && /ガイド/.test(lines[0])) {
       const rows = C.parseCSV(text); const h = rows[0].map(nf); const c = re => h.findIndex(x => re.test(x));
       const di = c(/実施日|日付/), ti = c(/ツアー名/), pi = c(/日程/), gi = c(/ガイド/), mi = c(/備考/);
       rows.slice(1).forEach((r, k) => {
-        if (!r.some(x => nf(x))) return; const date = W.date(r[di], 2026); if (!date) return;
+        if (!r.some(x => nf(x))) return; const date = W.date(r[di], yearOf); if (!date) return;
         const plan = nf(r[pi]); const pm = plan.match(/(\d+)泊(\d+)日/); const days = pm ? +pm[2] : 1, nights = pm ? +pm[1] : 0;
         const memo = nf(r[mi]); const cancel = /中止|キャンセル/.test(memo) ? (/前日|前々日|事前|連絡/.test(memo) && !/当日|集合後/.test(memo) ? 'prior' : 'same') : null;
-        nf(r[gi]).split(/[／\/・、,&＆]/).map(s => s.trim()).filter(Boolean).forEach(g => {
-          const emp = byName(g);
-          out.push({ key: `${file}#${k + 2}#${nameKey(g)}`, src: 'tour', kind: 'tour', emp: emp ? emp.id : null, name: g, date, days, nights, cancel, tour: nf(r[ti]), memo });
+        nf(r[gi]).split(/[／\/・、,&＆]/).map(s => s.trim()).filter(Boolean).forEach(g => out.push({ key: `${file}#${k + 2}#${nameKey(g)}`, src: 'tour', kind: 'tour', emp: who(g), name: g, date, days, nights, cancel, tour: nf(r[ti]), memo }));
+      });
+      return out;
+    }
+    // ② シフト表（1行=1日、列=人）。月ごとに見出しが変わってもよい
+    if (lines.some(l => /^日付,/.test(nf(l)) && nf(l).split(',').filter(x => x && W.findEmp(emps, x)).length >= 1) && !lines.some(l => /^■/.test(nf(l)))) {
+      let y = yearOf, mo = null, cols = null;
+      lines.forEach((l, k) => {
+        const r = C.parseCSV(l)[0] || []; const t0 = nf(r[0]); let m;
+        if ((m = nf(l).match(/(20\d{2})\s*年\s*(\d{1,2})\s*月/))) { y = m[1]; mo = +m[2]; return; }
+        if (/^日付/.test(t0)) { cols = r.map((x, i) => i > 0 && nf(x) && !/^(曜|曜日|備考|メモ)$/.test(nf(x)) ? { i, name: nf(x), emp: who(x) } : null).filter(Boolean); return; }
+        if (!cols) return;
+        let date = /^\d{5}$/.test(t0) ? new Date(Date.UTC(1899, 11, 30) + +t0 * 864e5).toISOString().slice(0, 10) : W.date(t0, y); // Excel の日付の数字（46327 = 2026/11/1）
+        if (!date) return; // 「合計」行は読まない
+        cols.forEach(cn => {
+          const v = nf(r[cn.i]); if (!v) return; const kd = kindOf(v);
+          if (kd !== 'work') { if (kd !== 'off') rec({ key: `${file}#${k + 1}#${cn.i}`, src: 'matrix', emp: cn.emp, name: cn.name, date, kind: kd }); return; }
+          const p = cell(v); if (!p) return;
+          rec({ key: `${file}#${k + 1}#${cn.i}`, src: 'matrix', emp: cn.emp, name: cn.name, date, kind: 'work', start: p.start, end: p.end, breakMin: p.breakMin, typo: typoIn(p.start) || typoIn(p.end) });
         });
       });
       return out;
     }
-    // 手入力のシフト表：「■名前」で人が変わる。タイトルの「2026年6月」で年月を決める
-    const ym = (text.match(/(\d{4})年\s*(\d{1,2})月/) || []); const y0 = ym[1] || '2026';
+    // ③ 手入力のシフト表：「■名前」で人が変わる。タイトルの「2026年6月」で年月を決める
     let emp = null, name = '';
     lines.forEach((l, k) => {
       const t = nf(l); if (!t) return;
-      if (/^■/.test(t)) { name = t.replace(/^■/, '').replace(/[(（].*$/, '').trim(); emp = byName(name); return; }
-      const r = C.parseCSV(l)[0] || []; const date = W.date(r[0], y0);
-      if (!date) return; // 見出し・「合計」行（手書きの合計は信用しない）は読み飛ばす
+      if (/^■/.test(t)) { name = t.replace(/^■/, '').replace(/[(（].*$/, '').trim(); emp = who(name); return; }
+      const r = C.parseCSV(l)[0] || []; const date = W.date(r[0], yearOf);
+      if (!date) return;
       const s = nf(r[1]), e = nf(r[2]);
       const kind = /有休|有給/.test(s + nf(r[4])) ? 'paid_leave' : /欠勤/.test(s) ? 'absence' : (/休/.test(s) || !s && !e) ? 'off' : 'work';
-      out.push({ key: `${file}#${k + 1}`, src: 'sheet', emp: emp ? emp.id : null, name, date, kind, job: '', start: kind === 'work' ? s : '', end: kind === 'work' ? e : '',
-        breaks: null, breakMin: kind === 'work' ? W.breakMin(r[3]) : null, memo: nf(r[4]), typo: typoIn(s) || typoIn(e) });
+      rec({ key: `${file}#${k + 1}`, src: 'sheet', emp, name, date, kind, start: kind === 'work' ? s : '', end: kind === 'work' ? e : '', breakMin: kind === 'work' ? W.breakMin(r[3]) : null, memo: nf(r[4]), typo: typoIn(s) || typoIn(e) });
     });
     return out;
   };
@@ -175,7 +248,7 @@
     const job = (m, j) => { if (!m.byJob.has(j)) m.byJob.set(j, { reg: 0, over: 0, over60: 0, night: 0, holiday: 0 }); return m.byJob.get(j); };
     const seen = new Set(); const shifts = [];
     recs.slice().sort((a, b) => a.date.localeCompare(b.date) || (W.time(a.start) || 0) - (W.time(b.start) || 0)).forEach(r => {
-      const m = M(r.date.slice(0, 7)); m.recDates.add(r.date);
+      const m = M(r.date.slice(0, 7)); if (r.kind !== 'off') m.recDates.add(r.date);
       const k = JSON.stringify([r.src, r.date, r.kind, nf(r.start), nf(r.end), r.breaks, r.breakMin, r.job, r.days, r.nights, r.cancel, r.tour]);
       if (seen.has(k)) { m.flags.push({ date: r.date, flag: 'duplicate_rows' }); return; } seen.add(k);
       if (r.typo) m.flags.push({ date: r.date, flag: 'input_typo_autocorrected' });
@@ -207,12 +280,12 @@
     shifts.forEach(s => {
       const d0 = s.r.date, ym = d0.slice(0, 7), m = M(ym), j = job(m, s.r.job || '');
       const w0 = addDay(d0, -((dowOf(d0) - S.weekStart + 7) % 7));
-      m.workDates.add(d0);
+      m.workDates.add(d0); const sh = { night: 0 }; (m.shiftList = m.shiftList || []).push(sh);
       if (dowOf(d0) !== S.legalHoliday) m.baseDates.add(d0);
       for (let t = s.a; t < s.b; t++) {
         if (s.brk.has(t)) continue;
         m.worked++;
-        const night = isNight(t, S); if (night) { m.night++; j.night++; }
+        const night = isNight(t, S); if (night) { m.night++; j.night++; sh.night++; }
         const cal = addDay(d0, Math.floor(t / 1440));
         if (dowOf(cal) === S.legalHoliday) { m.holiday++; j.holiday++; if (cal !== d0) m.notes.add('sunday_portion_of_overnight_shift_is_holiday'); continue; }
         const dc = dayCount.get(d0) || 0, wc = weekCount.get(w0) || 0;
@@ -223,9 +296,9 @@
         const mo = (monthOver.get(ym) || 0) + 1; monthOver.set(ym, mo); m.over++;
         if (mo > 3600) { m.over60++; j.over60++; } else j.over++;
       }
-      // 遅刻・早退（月給の人、所定労働日）
-      if (emp.basis === 'monthly' && S.schedDow.includes(dowOf(d0))) m.lateEarly += Math.max(0, s.a - S.schedStart) + Math.max(0, S.schedEnd - Math.min(s.b, 1440));
     });
+    // 遅刻・早退（月給の人、所定労働日）：その日の最初の出勤と最後の退勤で見る
+    if (emp.basis === 'monthly') for (const [d, l] of perDate) if (S.schedDow.includes(dowOf(d)) && !(S.companyHolidays || []).includes(d) && (!emp.join || d >= emp.join) && (!emp.leave || d <= emp.leave)) { const a = Math.min(...l.map(x => x.a)), b = Math.max(...l.map(x => x.b)); M(d.slice(0, 7)).lateEarly += Math.max(0, a - S.schedStart) + Math.max(0, S.schedEnd - Math.min(b, 1440)); }
     return months;
   };
   const isNight = (t, S) => { const x = ((t % 1440) + 1440) % 1440; return x >= S.nightFrom || x < S.nightTo; };
@@ -242,13 +315,14 @@
     // 対象外
     if (emp.basis === 'contractor') { res.include = false; res.reason = '業務委託（給与ではなく報酬。支払いの請求書で払う）'; flag('contractor_excluded'); }
     else if (emp.dupOf) { res.include = false; res.reason = `従業員の一覧の二重登録（${emp.dupOf} と同じ人）`; flag('duplicate_employee_record'); }
-    else if ((emp.join && emp.join > last) || (emp.leave && emp.leave < first)) { res.include = false; res.reason = emp.join && emp.join > last ? '入社前' : '退職済み'; }
+    if (emp.hasDup && res.include) flag('duplicate_employee_record');
+    if (res.include && ((emp.join && emp.join > last) || (emp.leave && emp.leave < first))) { res.include = false; res.reason = emp.join && emp.join > last ? '入社前' : '退職済み'; }
     const zeroT = { worked: 0, over: 0, over60: 0, night: 0, holiday: 0, paidLeave: 0, absence: 0, lateEarly: 0, workDays: 0 };
     const zeroG = { base: 0, over: 0, night: 0, holiday: 0, allowTax: 0, commute: 0, gross: 0, taxable: 0, otherDeduct: 0, resident: 0, notes: [] };
     if (!res.include) { res.t = zeroT; res.g = Object.assign(zeroG, { excluded: res.reason }); res.days = []; res.dayFlags = []; return res; }
     m.flags.forEach(f => flag(f.flag)); res.dayFlags = m.flags;
     // 在籍している所定労働日（入退社の月の日割りに使う）
-    const sched = []; for (let d = first; d <= last; d = addDay(d, 1)) if (S.schedDow.includes(dowOf(d))) sched.push(d);
+    const sched = []; for (let d = first; d <= last; d = addDay(d, 1)) if (S.schedDow.includes(dowOf(d)) && !(S.companyHolidays || []).includes(d)) sched.push(d);
     const inEmp = d => (!emp.join || d >= emp.join) && (!emp.leave || d <= emp.leave);
     const enrolled = sched.filter(inEmp);
     const ratio = S.prorate === 'calendar' ? (() => { let n = 0, a = 0; for (let d = first; d <= last; d = addDay(d, 1)) { n++; if (inEmp(d)) a++; } return a / n; })() : enrolled.length / sched.length;
@@ -299,6 +373,7 @@
       g.over = yen50(unit * (100 + R.over) / 100 * (m.over - m.over60) / 60 + unit * (100 + R.over60) / 100 * m.over60 / 60);
       g.night = yen50(unit * R.night / 100 * m.night / 60);
       g.holiday = yen50(unit * (100 + R.holiday) / 100 * m.holiday / 60);
+      if (S.minWage && unit < S.minWage) flag('hourly_rate_below_minimum_wage_check');
     }
     // ガイド（事業場外みなし）：ツアーの日数 × 日給。日曜は日給×1.35を休日手当に。宿泊手当は泊まった夜の月
     if (emp.deemed) {
@@ -315,6 +390,8 @@
     }
     // 手当（月額のものは入退社の月に日割り）
     if (emp.basis !== 'officer') monthlyAllow.forEach(a => { g.allowTax += ratio < 1 ? yen50(a.amount * ratio) : a.amount; });
+    // 会社独自の勤務ごとの手当（例：夜間フロント手当）。打刻もれで外した日は払わない
+    const SA = S.shiftAllowance; if (SA && SA.perShift && new RegExp(SA.role).test(emp.job || '') && m.shiftList) { const n = m.shiftList.filter(x => !SA.nightOnly || x.night > 0).length; if (n) { g.allowTax += SA.perShift * n; res.notes.push('night_desk_allowance'); } }
     // 通勤手当：月額は日割り、日額は出勤した日数（同じ日に2回でも1日）。非課税の限度を超えた分は課税の手当へ
     if (emp.commute && emp.commute.amount && emp.basis !== 'officer') {
       const amt = emp.commute.perDay ? emp.commute.amount * t.workDays : (ratio < 1 ? yen50(emp.commute.amount * ratio) : emp.commute.amount);
@@ -325,7 +402,7 @@
     if (emp.dorm || emp.meal) { const a = [emp.dormFrom || emp.join || first, first].sort()[1], b = [emp.dormTo || emp.leave || last, last].sort()[0]; const n = a <= b ? C.days(b, a) + 1 : 0; g.otherDeduct = (emp.dorm + emp.meal) * n; }
     // 住民税：6月と7月以降で額が違う。空欄・普通徴収は0
     const r = emp.resident || {}; g.resident = (ym.slice(5) === '06' ? r.june : r.other) || 0;
-    if (r.blank && emp.basis === 'monthly' || /切替|普通徴収/.test(emp.memo || '') && !g.resident) flag('resident_tax_check_new_hire');
+    if (r.blank && (S.residentNewHireSince ? emp.join && emp.join >= S.residentNewHireSince && emp.basis !== 'officer' : emp.basis === 'monthly') || /切替|普通徴収/.test(emp.memo || '') && !g.resident) flag('resident_tax_check_new_hire');
     if (emp.leave && emp.leave.slice(0, 7) === ym) flag('resident_tax_leaver_collection_method');
     if (emp.shaho && !emp.healthStd) flag('standard_remuneration_missing');
     if (t.over > S.over45) flag('over_45h_check_36_agreement');
