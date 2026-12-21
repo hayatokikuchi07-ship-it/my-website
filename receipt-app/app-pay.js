@@ -36,6 +36,13 @@
   const payMonth = (m, st) => { const k = (st.payrollSettings || {}).payLag == null ? 1 : st.payrollSettings.payLag; let [y, mo] = m.split('-').map(Number); mo += k; if (mo > 12) { mo -= 12; y++; } return `${y}-${String(mo).padStart(2, '0')}`; };
   function blankPay() { return { invoices: [], bankRows: [], bankImports: [], decisions: [], overrides: {}, approvals: {}, settings: P.defaultSettings(), bankRules: B.defaultRules(), employees: [], attendance: [], payrollSettings: W.defaultSettings(), payrollOverrides: {}, payrollFixed: {}, taxSettings: T.defaultSettings() }; }
   A.ext.blank = blankPay;
+  // デモ：取引先・請求書・銀行明細・従業員・勤怠を、ファイルを選んだときと同じ読み方で入れる
+  A.ext.demo = S0 => { const D = window.DEMO_PAY; if (!D) return; const st = S0.pay = blankPay();
+    st.settings.entities = D.entities; st.settings.vendors = P.readVendors(D.vendors);
+    D.invoices.forEach((f, i) => st.invoices.push({ id: 'demo_' + f.file, file: f.file, text: f.text, uploaded_at: '2026-10-01T00:00:' + String(i % 60).padStart(2, '0'), uploaded_by: 'デモ' }));
+    D.banks.forEach(b => { const r = B.readBankCsv(b.text, b.name, b.file); st.bankRows.push(...r.rows); st.bankImports.push({ id: 'demo_' + b.file, bank: b.name, file: b.file, count: r.rows.length, skipped: r.skipped.length, ts: A.now() }); });
+    st.employees = W.readEmployees(D.employees); D.attendance.forEach(f => st.attendance.push(...W.readAttendance(f.text, st.employees, f.file)));
+    A.log('払う', 'デモ', '', `請求書 ${D.invoices.length}件・銀行 ${st.bankRows.length}行・従業員 ${st.employees.length}人`); };
   A.ext.count = () => (A.X ? A.X.asks.length : 0);
 
   /* ---------- 画面 ---------- */

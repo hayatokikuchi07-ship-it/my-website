@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>クレカ・レシート集計</title>
-<meta name="claude:search" content="クレジットカード明細・Amazonなどの明細・レシート写真を自動で突き合わせて、取引一覧にまとめるアプリ。レシートを撮るだけで、照合はプログラムが行い、迷う行だけ「これ何？」として人に聞く。経費精算・領収書管理・カード明細の照合ツール。デモは架空データ。">
+<meta name="claude:search" content="スマホで使う小さな会社向けの経理アプリ。カード明細とレシート写真の突き合わせ、請求書と銀行明細の消し込み、給与計算、税金の納付確認をまとめて行い、迷うところだけ「確認すること」として人に聞く。経費精算・支払管理・給与計算ツールに近い。デモは架空の練習データ。">
 <style>
 :root{--warn-ink:#8a5a00;--acc-ink:#2456b0;--ok-ink:#246b45;--bg:#f6f5f1;--card:#fff;--ink:#1f1e1b;--sub:#6b6860;--line:#e4e1d8;--acc:#2f6fdb;--acc-bg:#e8f0fd;--warn:#c98a00;--warn-bg:#fff6dd;--ok:#2e8b57;--ok-bg:#e6f4ec;--bad:#c0392b;--r:12px}
 @media (prefers-color-scheme:dark){:root{--warn-ink:#f0b429;--acc-ink:#8fb6f8;--ok-ink:#5fc08a;--bg:#161614;--card:#22211e;--ink:#eeece6;--sub:#a29f96;--line:#38362f;--acc:#6fa0f5;--acc-bg:#1e2a40;--warn:#f0b429;--warn-bg:#3a2f12;--ok:#5fc08a;--ok-bg:#16301f}}
@@ -18,7 +18,7 @@ nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px
 nav button{flex:1;border:0;background:none;color:var(--sub);font:inherit;font-size:13px;line-height:1.3;padding:4px 0;min-height:52px;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
 nav button b{font-size:20px;line-height:1}
 nav button.on{color:var(--acc-ink);font-weight:600}
-nav .badge{position:absolute;top:0;right:calc(50% - 24px);background:var(--warn-ink);color:#fff;border-radius:9px;font-size:12px;padding:0 6px;font-weight:700}
+nav .badge{position:absolute;top:2px;left:calc(50% + 8px);background:var(--warn-ink);color:#fff;border-radius:9px;font-size:12px;padding:0 6px;font-weight:700}
 h2{font-size:20px;margin:4px 0 12px}
 h3{font-size:17px;margin:20px 0 8px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
@@ -84,6 +84,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <script src="core.js"></script>
 <script src="store.js"></script>
 <script src="demo.js"></script>
+<script src="demo-pay.js"></script>
 <script src="mod/bank.js"></script>
 <script src="mod/pay.js"></script>
 <script src="mod/taxcal.js"></script>

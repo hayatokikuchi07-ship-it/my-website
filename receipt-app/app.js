@@ -420,6 +420,7 @@
     D.platforms.forEach(p => addPlat(C.readPlatformCsv(p.text, p.name, p.file), `${p.name}：${p.file}`));
     D.receipts.forEach(r => S.receipts.push({ id: r.file, text: r.ocr_text, uploaded_at: r.uploaded_at, uploaded_by: r.uploaded_by }));
     log('レシート', 'デモのレシート', '', `${D.receipts.length}枚`);
+    if (A.ext.demo) A.ext.demo(S); // 払う（請求書・銀行明細・給与）のデモも入れる
     view = 'home'; await commit('デモデータを読み込みました');
   }
 
