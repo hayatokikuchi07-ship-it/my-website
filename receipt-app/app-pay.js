@@ -46,9 +46,11 @@
   A.ext.count = () => (A.X ? A.X.asks.length : 0);
 
   /* ---------- 画面 ---------- */
-  const TABS = [['bills', '請求書'], ['payroll', '給与'], ['tax', '税金'], ['bank', '銀行明細'], ['pset', '設定']];
+  // 画面の幅に収まる4つだけをタブに。設定は「その他」と「はじめにやること」から開く
+  const TABS = [['bills', '請求書'], ['bank', '銀行明細'], ['payroll', '給与'], ['tax', '税金']];
   A.ext.views.pay = () => {
     const X = A.X;
+    if (tab === 'pset') return `<h2>払うの設定</h2><div class="row" style="margin-bottom:12px"><button class="btn sm" data-ptab="bills">← 払うに戻る</button></div>` + vPset();
     const head = `<h2>払う</h2><div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-ptab="${k}">${l}</button>`).join('')}</div>`;
     return head + ({ bills: vBills, payroll: vPayroll, tax: vTax, bank: vBank, pset: vPset }[tab])();
   };

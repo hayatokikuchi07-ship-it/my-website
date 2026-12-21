@@ -39,7 +39,7 @@ const { chromium } = require('playwright'), path = require('path');
   await p.locator('[data-billed]').first().fill(sum.replace(/[¥,]/g, '')); await p.locator('[data-billed]').first().dispatchEvent('change'); await p.waitForTimeout(300);
   out.billedMatch = await p.locator('table tr').nth(1).locator('td').nth(4).innerText();
   // 設定
-  await p.click('nav button[data-v=more]'); await p.click('text=設定（'); await p.selectOption('[data-str=exportFormat]', 'freee'); await p.click('[data-savesettings]'); await p.waitForTimeout(300);
+  await p.click('nav button[data-v=more]'); await p.click('[data-go=settings]'); await p.selectOption('[data-str=exportFormat]', 'freee'); await p.click('[data-savesettings]'); await p.waitForTimeout(300);
   await p.click('nav button[data-v=home]'); await p.click('[data-export]'); out.defaultFmtAfterSetting = await p.locator('.modal .chip.on').innerText();
   await p.screenshot({ path: require('os').tmpdir() + '/features-export.png' });
   out.errs = errs; console.log(JSON.stringify(out, null, 1)); await b.close();

@@ -12,7 +12,7 @@ const F = l => [].concat(l).map(f => ({ name: path.basename(f), mimeType: /\.csv
   await p.click('nav button[data-v=pay]'); await p.waitForTimeout(300);
   await p.screenshot({ path: out + '/pay-empty.png' });
   // 設定：取引先の一覧・自社の名前
-  await p.click('[data-ptab=pset]'); await p.setInputFiles('#vendfile', F(path.join(dp, 'vendors.csv'))); await p.waitForTimeout(500);
+  await p.click('nav button[data-v=more]'); await p.click('[data-ptab=pset]'); await p.setInputFiles('#vendfile', F(path.join(dp, 'vendors.csv'))); await p.waitForTimeout(500);
   await p.fill('#entwords', '合同会社：合同会社アルプス山荘、(同)アルプス山荘、アルプス山荘\n一般社団法人：一般社団法人、(一社)、山岳文化協会');
   await p.click('[data-pa=vendsave]'); await p.waitForTimeout(400);
   await p.screenshot({ path: out + '/pay-settings.png', fullPage: true });
