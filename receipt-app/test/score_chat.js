@@ -9,7 +9,8 @@ const S = { settings: C.defaultSettings(), cardRows: [], platform: [], receipts:
 const out = Ch.apply(S, msgs, C);
 const R = C.compute(S);
 const by = new Map(S.chat.log.map(m => [m.id, m]));
-const rec = id => S.receipts.find(r => r.chat === id);
+// 何通かに分けて送った「文字だけの支払い」は、どの通の id でも同じ1件を指す
+const rec = id => S.receipts.find(r => r.chat === id) || S.receipts.find(r => r.textOnly && (r.memoFrom || []).includes(id));
 const humanOf = id => (S.chat.human || []).filter(h => h.id === id);
 const arr = x => x == null ? [] : Array.isArray(x) ? x : [x];
 const res = [];

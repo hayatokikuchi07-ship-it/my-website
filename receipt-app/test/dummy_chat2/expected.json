@@ -1,0 +1,535 @@
+[
+ {
+  "id": "x001",
+  "action": "new_receipt",
+  "memo": "灯油",
+  "amount": 4608
+ },
+ {
+  "id": "x002",
+  "action": "no_receipt_expense",
+  "amount": 5400,
+  "date": "2026-12-19",
+  "memo": "ガイド客4名と昼食（ドライブイン）",
+  "method": "現金"
+ },
+ {
+  "id": "x003",
+  "action": "ignore"
+ },
+ {
+  "id": "x004",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 1177
+ },
+ {
+  "id": "x005",
+  "action": "memo_for",
+  "target": "x004"
+ },
+ {
+  "id": "x006",
+  "action": "memo_for",
+  "target": "x004"
+ },
+ {
+  "id": "x007",
+  "action": "memo_for",
+  "target": "x004"
+ },
+ {
+  "id": "x008",
+  "action": "new_receipt",
+  "memo": "ハイエース ガソリン",
+  "amount": 7061,
+  "note": "40Lは数量。金額はOCRの¥7,O61（Oは0の誤認）"
+ },
+ {
+  "id": "x009",
+  "action": "correction",
+  "target": "x008",
+  "change": {
+   "memo": "軽トラ ガソリン"
+  }
+ },
+ {
+  "id": "x010",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 18700
+ },
+ {
+  "id": "x011",
+  "action": "memo_for",
+  "target": "x010"
+ },
+ {
+  "id": "x012",
+  "action": "needs_human",
+  "note": "お客さんから受け取った売上の領収書控え（入金）。経費として登録しない",
+  "direction": "income",
+  "amount": 6600
+ },
+ {
+  "id": "x013",
+  "action": "memo_for",
+  "target": "x012"
+ },
+ {
+  "id": "x014",
+  "action": "memo_for",
+  "target": "x012"
+ },
+ {
+  "id": "x015",
+  "action": "new_receipt",
+  "memo": "一般社団法人の会報送付 切手・レターパック（会社が立替、社団へ請求）",
+  "amount": 5900,
+  "entity": "一般社団法人",
+  "note": "会社の取引ではなく社団の分の立替"
+ },
+ {
+  "id": "x016",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 2286
+ },
+ {
+  "id": "x017",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 6512
+ },
+ {
+  "id": "x018",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 2600
+ },
+ {
+  "id": "x019",
+  "action": "memo_for",
+  "target": [
+   "x016",
+   "x017",
+   "x018"
+  ],
+  "memos": [
+   "灯油",
+   "ガソリン",
+   "昼飯"
+  ]
+ },
+ {
+  "id": "x020",
+  "action": "memo_for",
+  "target": "x021"
+ },
+ {
+  "id": "x021",
+  "action": "new_receipt",
+  "memo": "Amazonギフトカード 1万円（社長の依頼）",
+  "amount": 10000,
+  "note": "ギフトカード。用途は未確定"
+ },
+ {
+  "id": "x022",
+  "action": "memo_for",
+  "target": "x021"
+ },
+ {
+  "id": "x023",
+  "action": "ignore",
+  "note": "「レシートこれ」だけで新しい情報なし"
+ },
+ {
+  "id": "x024",
+  "action": "new_receipt",
+  "memo": "小屋の薪割り用 チェーンソーオイル・替刃・斧",
+  "amount": 23430,
+  "payments": [
+   {
+    "method": "商品券",
+    "amount": 10000
+   },
+   {
+    "method": "カード",
+    "amount": 13430
+   }
+  ]
+ },
+ {
+  "id": "x025",
+  "action": "new_receipt",
+  "memo": "Zoom 月額",
+  "amount": 15.99,
+  "currency": "USD",
+  "note": "円換算額は明細確定時。カード8831"
+ },
+ {
+  "id": "x026",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 3900
+ },
+ {
+  "id": "x027",
+  "action": "correction",
+  "target": "x026",
+  "kind": "retract"
+ },
+ {
+  "id": "x028",
+  "action": "new_receipt",
+  "memo": "ガイド用 ロングスパッツ 2点",
+  "amount": 5800
+ },
+ {
+  "id": "x029",
+  "action": "ignore",
+  "note": "秘書自身の質問"
+ },
+ {
+  "id": "x030",
+  "action": "answer",
+  "q_n": [
+   2
+  ],
+  "ref": "x029",
+  "value": {
+   "2": "自分のお金（立替）"
+  }
+ },
+ {
+  "id": "x031",
+  "action": "needs_human",
+  "note": "質問返し（立替の意味を聞いている）。人が返事をする"
+ },
+ {
+  "id": "x032",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "ref": "x029",
+  "value": {
+   "3": "ハイエース"
+  }
+ },
+ {
+  "id": "x033",
+  "action": "new_receipt",
+  "memo": "小屋用 米30kg・調味料（妻がPayPayで立替）",
+  "amount": 15329,
+  "note": "30kgは数量。支払者は佐伯の妻（立替）"
+ },
+ {
+  "id": "x034",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 620
+ },
+ {
+  "id": "x035",
+  "action": "memo_for",
+  "target": "x034"
+ },
+ {
+  "id": "x036",
+  "action": "correction",
+  "target": "x034",
+  "kind": "retract"
+ },
+ {
+  "id": "x037",
+  "action": "correction",
+  "target": "x034",
+  "kind": "retract"
+ },
+ {
+  "id": "x038",
+  "action": "answer",
+  "q_n": [
+   1
+  ],
+  "ref": "x029",
+  "value": {
+   "1": "レシートなし"
+  },
+  "also": [
+   {
+    "action": "correction",
+    "target": "x002",
+    "change": {
+     "amount": 5940,
+     "memo": "ガイド客4名と昼食（峠の茶屋たかね）"
+    }
+   }
+  ]
+ },
+ {
+  "id": "x039",
+  "action": "needs_human",
+  "note": "Q2はみゆさん宛。小松さんは「小口現金から」と答え、みゆさんの「自腹」と矛盾。人が確認",
+  "ref": "x029",
+  "q_n": [
+   2
+  ]
+ },
+ {
+  "id": "x040",
+  "action": "new_receipt",
+  "memo": "返品 ソーチェーン替刃1本",
+  "amount": -3278,
+  "refund_of": "x024"
+ },
+ {
+  "id": "x041",
+  "action": "no_receipt_expense",
+  "amount": 3000,
+  "date": "2026-12-29",
+  "memo": "年末大掃除 洗剤など",
+  "method": null,
+  "note": "「3千円くらい」は概算。後でx054のレシート（12/28, 2,846円）が出てくる"
+ },
+ {
+  "id": "x042",
+  "action": "memo_for",
+  "target": "x041"
+ },
+ {
+  "id": "x043",
+  "action": "memo_for",
+  "target": "x041"
+ },
+ {
+  "id": "x044",
+  "action": "no_receipt_expense",
+  "amount": 12000,
+  "date": "2026-12-29",
+  "memo": "灯油",
+  "method": "現金",
+  "note": "レシートは後で来る→x046"
+ },
+ {
+  "id": "x045",
+  "action": "duplicate_of",
+  "target": "x028"
+ },
+ {
+  "id": "x046",
+  "action": "new_receipt",
+  "memo": "灯油",
+  "amount": 12096,
+  "links_to": "x044"
+ },
+ {
+  "id": "x047",
+  "action": "needs_human",
+  "note": "ショップのレジ精算レポート（売上）。経費ではない",
+  "direction": "income",
+  "amount": 48300
+ },
+ {
+  "id": "x048",
+  "action": "no_receipt_expense",
+  "amount": 6400,
+  "date": "2026-12-31",
+  "memo": "年越しそば 小屋泊まり客8人前",
+  "method": "現金",
+  "note": "8人前は数量"
+ },
+ {
+  "id": "x049",
+  "action": "ignore"
+ },
+ {
+  "id": "x050",
+  "action": "ignore"
+ },
+ {
+  "id": "x051",
+  "action": "no_receipt_expense",
+  "amount": 3180,
+  "date": "2027-01-01",
+  "memo": "小屋の発電機用 軽油20L",
+  "method": null,
+  "note": "UTCでは12/31だが日本時間は1/1。レシートはあると言うが写真なし"
+ },
+ {
+  "id": "x052",
+  "action": "new_receipt",
+  "memo": "年末のガソリン",
+  "amount": 5368,
+  "date": "2026-12-31",
+  "note": "和暦 令和8年=2026年"
+ },
+ {
+  "id": "x053",
+  "action": "memo_for",
+  "target": "x054"
+ },
+ {
+  "id": "x054",
+  "action": "new_receipt",
+  "memo": "年末大掃除 洗剤など",
+  "amount": 2846,
+  "links_to": "x041",
+  "note": "テキストでは「3千円くらい・12/29」。実際は12/28の2,846円で、x041と同じ記録"
+ },
+ {
+  "id": "x055",
+  "action": "memo_for",
+  "target": "x004",
+  "memo": "みゆ立替。1月給与で精算"
+ },
+ {
+  "id": "x056",
+  "action": "ignore",
+  "note": "秘書自身の質問"
+ },
+ {
+  "id": "x057",
+  "action": "answer",
+  "q_n": [
+   1,
+   2
+  ],
+  "ref": "x056",
+  "value": {
+   "1": "領収書なし",
+   "2": "ガイド常連客へのお年賀"
+  }
+ },
+ {
+  "id": "x058",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "ref": "x056",
+  "value": {
+   "3": "軽トラ"
+  }
+ },
+ {
+  "id": "x059",
+  "action": "ignore",
+  "note": "見積の話。まだ払っていない"
+ },
+ {
+  "id": "x060",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 1320
+ },
+ {
+  "id": "x061",
+  "action": "memo_for",
+  "target": "x060"
+ },
+ {
+  "id": "x062",
+  "action": "memo_for",
+  "target": "x060"
+ },
+ {
+  "id": "x063",
+  "action": "no_receipt_expense",
+  "amount": 9800,
+  "date": "2027-01-06",
+  "memo": "接待 2名",
+  "method": "カード",
+  "note": "レシートは翌朝来る→x064"
+ },
+ {
+  "id": "x064",
+  "action": "new_receipt",
+  "memo": "接待 2名",
+  "amount": 9800,
+  "links_to": "x063"
+ },
+ {
+  "id": "x065",
+  "action": "ignore",
+  "note": "秘書自身の質問"
+ },
+ {
+  "id": "x066",
+  "action": "answer",
+  "q_n": [
+   1
+  ],
+  "ref": "x065",
+  "value": {
+   "1": "現金"
+  }
+ },
+ {
+  "id": "x067",
+  "action": "answer",
+  "q_n": [
+   1
+  ],
+  "ref": "x065",
+  "value": {
+   "1": "ショップのレジの現金"
+  },
+  "note": "支払元がお店のレジ（売上金）"
+ },
+ {
+  "id": "x068",
+  "action": "answer",
+  "q_n": [
+   2
+  ],
+  "ref": "x065",
+  "value": {
+   "2": "サイズ違い"
+  }
+ },
+ {
+  "id": "x069",
+  "action": "no_receipt_expense",
+  "amount": 12000,
+  "date": "2027-01-08",
+  "memo": "ショップ看板のペンキ",
+  "method": "カード",
+  "note": "¥12kは12,000円。社長のカードを借りた"
+ },
+ {
+  "id": "x070",
+  "action": "memo_for",
+  "target": "x069"
+ },
+ {
+  "id": "x071",
+  "action": "memo_for",
+  "target": "x069"
+ },
+ {
+  "id": "x072",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "ref": "x065",
+  "value": {
+   "3": "町の観光協会から会社宛にもらった商品券"
+  },
+  "also": [
+   {
+    "action": "no_receipt_expense",
+    "amount": 23000,
+    "date": "2027-01-09",
+    "memo": "小屋の水道凍結 修理（業者）",
+    "method": "現金"
+   }
+  ]
+ },
+ {
+  "id": "x073",
+  "action": "ignore"
+ }
+]

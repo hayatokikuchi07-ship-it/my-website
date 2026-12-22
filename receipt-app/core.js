@@ -49,6 +49,7 @@
     .replace(/(^|[^A-Za-z])[Yy](?=\s*\d)/g, '$1¥')
     .replace(/\\(?=\s*\d)/g, '¥')
     .replace(/(?<=\d[,.]?)[Oo]|[Oo](?=[,.]?\d)/g, '0')
+    .replace(/(?<=\d[,.]?)[Oo]/g, '0')   // 「9,8OO」の2つ目の O
     .replace(/(?<=[\d,¥\/\-.])[lI|]|[lI|](?=\d)/g, '1');
 
   C.num = s => { const m = C.fixOcr(C.nfkc(s)).replace(/\d+\s*点/g, '').replace(/-\s*¥\s*/g, '-').replace(/¥\s*/g, '').match(/-?\d[\d,]*/g); return m ? m.map(x => +x.replace(/,/g, '')) : []; };
@@ -91,6 +92,8 @@
       }
       if (out.total != null) break;
     }
+    // 「合計」の言葉がないレシート（「お会計 2名様 ¥9,800」「灯油 96L ¥12,096」）：¥の付いた金額のうち一番大きいもの（人が確かめる印を付ける）
+    if (out.total == null && !/領収/.test(all)) { const ys = lines.filter(l => /¥\s*[\d,]+/.test(l) && !/内消費税|内税|消費税|税\s*¥|お預|釣/.test(l)).map(l => C.num(l.slice(l.indexOf('¥'))).shift()).filter(v => v != null && v > 0); if (ys.length) { out.total = Math.max(...ys); out.totalGuessed = true; } }
     // 手書きの領収書など「合計」の言葉がないもの：¥で始まる行の金額
     if (out.total == null && /領収/.test(all)) { const l = lines.find(x => /^¥\s*[\d,]+/.test(x)); if (l) out.total = C.num(l)[0]; }
     // カードで払った分の金額（現金と併用のとき合計と違う）
