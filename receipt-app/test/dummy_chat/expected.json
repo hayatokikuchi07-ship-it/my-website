@@ -1,0 +1,569 @@
+[
+ {
+  "id": "m001",
+  "action": "ignore"
+ },
+ {
+  "id": "m002",
+  "action": "new_receipt",
+  "memo": "山小屋のストーブ用の灯油（ポリタンク含む）",
+  "amount": 3418,
+  "date": "2026-12-01"
+ },
+ {
+  "id": "m003",
+  "action": "memo_for",
+  "target": "m002"
+ },
+ {
+  "id": "m004",
+  "action": "memo_for",
+  "target": "m005",
+  "note": "写真より先にメモが来た"
+ },
+ {
+  "id": "m005",
+  "action": "new_receipt",
+  "memo": "ガイド車のガソリン",
+  "amount": 5412,
+  "date": "2026-12-01"
+ },
+ {
+  "id": "m006",
+  "action": "no_receipt_expense",
+  "amount": 1280,
+  "date": "2026-11-30",
+  "memo": "山小屋のトイレットペーパー",
+  "method": "現金",
+  "note": "「昨日」=11/30。前月分"
+ },
+ {
+  "id": "m007",
+  "action": "new_receipt",
+  "memo": "ガイド組合の忘年会",
+  "amount": 13200,
+  "date": "2026-12-02"
+ },
+ {
+  "id": "m008",
+  "action": "new_receipt",
+  "memo": "忘年会帰りのタクシー",
+  "amount": 2860,
+  "date": "2026-12-02"
+ },
+ {
+  "id": "m009",
+  "action": "new_receipt",
+  "memo": "自分の飲み物（本人いわく私用）",
+  "amount": 486,
+  "date": "2026-12-02"
+ },
+ {
+  "id": "m010",
+  "action": "memo_for",
+  "target": [
+   "m007",
+   "m008",
+   "m009"
+  ],
+  "per_target": {
+   "m007": "ガイド組合の忘年会",
+   "m008": "帰りのタクシー",
+   "m009": "自分の飲み物"
+  },
+  "note": "1つのメモが3枚に別々の用途を与えている"
+ },
+ {
+  "id": "m011",
+  "action": "new_receipt",
+  "memo": "お客さん用の行動食とカイロ",
+  "amount": null,
+  "date": null,
+  "note": "ブレて読めない。m012が撮り直し"
+ },
+ {
+  "id": "m012",
+  "action": "duplicate_of",
+  "target": "m011",
+  "amount": 1078,
+  "date": "2026-12-03",
+  "note": "同じレシートの撮り直し。金額・日付はこちらを正とし、1件として記録"
+ },
+ {
+  "id": "m013",
+  "action": "memo_for",
+  "target": "m011",
+  "note": "m011/m012は同一レシート"
+ },
+ {
+  "id": "m014",
+  "action": "new_receipt",
+  "memo": "お客さんへの予約確認書送付用レターパック",
+  "amount": 1290,
+  "date": "2026-12-03"
+ },
+ {
+  "id": "m015",
+  "action": "new_receipt",
+  "memo": "山小屋の食材・消耗品",
+  "amount": 8244,
+  "date": "2026-12-03",
+  "note": "小計と合計が違う（外税）。合計8,244"
+ },
+ {
+  "id": "m016",
+  "action": "memo_for",
+  "target": "m015"
+ },
+ {
+  "id": "m017",
+  "action": "memo_for",
+  "target": "m014",
+  "note": "直前の写真はm015（佐藤）だが、送信者が同じm014が対象"
+ },
+ {
+  "id": "m018",
+  "action": "ignore"
+ },
+ {
+  "id": "m019",
+  "action": "needs_human",
+  "note": "秘書への質問。判断は使う人の設定次第。返答が必要"
+ },
+ {
+  "id": "m020",
+  "action": "new_receipt",
+  "memo": "小屋作業用の防寒長靴（本人用・扱い確認中）",
+  "amount": 3900,
+  "date": "2026-12-04",
+  "note": "キャプション「↑これです」は前の質問を指しており、写真の上を指していない"
+ },
+ {
+  "id": "m021",
+  "action": "no_receipt_expense",
+  "amount": 2300,
+  "date": "2026-12-05",
+  "memo": "お客さん送迎タクシー 駅→猿倉登山口",
+  "method": "現金",
+  "note": "全角数字"
+ },
+ {
+  "id": "m022",
+  "action": "new_receipt",
+  "memo": "ガイドのお客さん貸し出し用ヘッドランプ・電池",
+  "amount": 6420,
+  "date": "2026-12-04",
+  "method": "カード",
+  "note": "Amazon注文画面のスクショ（領収書ではない）。小計6,658ではなく注文合計6,420。日付は注文日"
+ },
+ {
+  "id": "m023",
+  "action": "needs_human",
+  "note": "メニューの写真。レシートではない。m024で誤送信と判明"
+ },
+ {
+  "id": "m024",
+  "action": "correction",
+  "target": "m023",
+  "note": "m023は誤送信。記録しない（消さずにゴミ箱扱い）"
+ },
+ {
+  "id": "m025",
+  "action": "new_receipt",
+  "memo": "山小屋の灯油（m027で訂正済み）",
+  "amount": 4320,
+  "date": "2026-12-06",
+  "method": "現金"
+ },
+ {
+  "id": "m026",
+  "action": "no_receipt_expense",
+  "amount": 4500,
+  "date": "2026-12-05",
+  "memo": "ガイド客との昼食 3人",
+  "method": null,
+  "note": "支払方法不明、店名なし"
+ },
+ {
+  "id": "m027",
+  "action": "correction",
+  "target": "m025",
+  "note": "用途をガイド→山小屋に変更"
+ },
+ {
+  "id": "m028",
+  "action": "new_receipt",
+  "memo": "山小屋の焚き付け・着火剤",
+  "amount": 2178,
+  "date": "2026-12-06",
+  "method": "カード"
+ },
+ {
+  "id": "m029",
+  "action": "duplicate_of",
+  "target": "m028",
+  "note": "同じレシートを11時間後に再送。別写真IDだがOCR同一"
+ },
+ {
+  "id": "m030",
+  "action": "ignore",
+  "note": "秘書（システム）からの質問"
+ },
+ {
+  "id": "m031",
+  "action": "answer",
+  "q_n": [
+   1,
+   2
+  ],
+  "answers": {
+   "1": "ガソリン",
+   "2": "私用"
+  },
+  "ref": "m030",
+  "note": "丸数字"
+ },
+ {
+  "id": "m032",
+  "action": "ignore"
+ },
+ {
+  "id": "m033",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "answers": {
+   "3": "現金"
+  },
+  "ref": "m030",
+  "note": "質問は全員宛。3は佐藤のレシートなので佐藤が回答"
+ },
+ {
+  "id": "m034",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": 12980,
+  "date": "2026-12-09",
+  "method": "カード",
+  "note": "メモなし。m044で後から用途"
+ },
+ {
+  "id": "m035",
+  "action": "no_receipt_expense",
+  "amount": 440,
+  "date": "2026-12-09",
+  "memo": "振込手数料",
+  "method": null,
+  "note": "何の振込か不明。銀行明細と照合"
+ },
+ {
+  "id": "m036",
+  "action": "new_receipt",
+  "memo": "山小屋の薪（ナラ1t・配達込）",
+  "amount": 15000,
+  "date": "2026-12-09",
+  "note": "手書き領収証。登録番号なし"
+ },
+ {
+  "id": "m037",
+  "action": "no_receipt_expense",
+  "amount": 800,
+  "date": "2026-12-05",
+  "memo": "駐車場",
+  "method": null,
+  "note": "「5日」のみ・円なし"
+ },
+ {
+  "id": "m038",
+  "action": "ignore"
+ },
+ {
+  "id": "m039",
+  "action": "new_receipt",
+  "memo": "下見の帰りに保険の担当者と打ち合わせ",
+  "amount": 2404,
+  "date": "2026-12-11",
+  "note": "「お預り」3,004に惑わされないこと"
+ },
+ {
+  "id": "m040",
+  "action": "new_receipt",
+  "memo": "ショップの値札シール・包装資材",
+  "amount": 990,
+  "date": "2026-12-11",
+  "method": "現金"
+ },
+ {
+  "id": "m041",
+  "action": "memo_for",
+  "target": "m039",
+  "note": "43分後。直前の写真はまゆかのm040だが、田中の写真m039が対象"
+ },
+ {
+  "id": "m042",
+  "action": "ignore",
+  "note": "秘書（システム）からの質問"
+ },
+ {
+  "id": "m043",
+  "action": "answer",
+  "q_n": [
+   1
+  ],
+  "answers": {
+   "1": "Amazon注文画面（p020）単3電池40本"
+  },
+  "ref": "m042",
+  "also": "new_receipt",
+  "amount": 3280,
+  "date": "2026-12-10",
+  "note": "写真だけで質問1に回答。証憑としても登録"
+ },
+ {
+  "id": "m044",
+  "action": "answer",
+  "q_n": [
+   2
+  ],
+  "answers": {
+   "2": "お客さん用の補助ロープとカラビナ"
+  },
+  "ref": "m042"
+ },
+ {
+  "id": "m045",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "answers": {
+   "3": "わからない（たぶん現金）"
+  },
+  "ref": "m042",
+  "note": "確定ではない。要再確認"
+ },
+ {
+  "id": "m046",
+  "action": "new_receipt",
+  "memo": "山小屋の洗剤・ハンドソープ等（ビール398円は本人負担）",
+  "amount": 2253,
+  "date": "2026-12-14",
+  "method": "現金",
+  "note": "私物混在"
+ },
+ {
+  "id": "m047",
+  "action": "correction",
+  "target": "m046",
+  "note": "398円は本人負担。事業分1,855円"
+ },
+ {
+  "id": "m048",
+  "action": "no_receipt_expense",
+  "amount": 840,
+  "date": "2026-12-14",
+  "memo": "郵便切手 84円×10",
+  "method": "現金",
+  "note": "全角・掛け算で金額"
+ },
+ {
+  "id": "m049",
+  "action": "new_receipt",
+  "memo": "ガソリン（自分の車でガイド。半分私用と本人申告）",
+  "amount": 5012,
+  "date": "2026-12-14",
+  "note": "OCRで0がOになっている"
+ },
+ {
+  "id": "m050",
+  "action": "memo_for",
+  "target": "m049",
+  "note": "按分の判断は人が行う"
+ },
+ {
+  "id": "m051",
+  "action": "answer",
+  "q_n": [
+   4
+  ],
+  "answers": {
+   "4": "ショップの商品発送（ヤマト）"
+  },
+  "ref": "m042",
+  "note": "2日後に別メッセージで回答"
+ },
+ {
+  "id": "m052",
+  "action": "memo_for",
+  "target": [
+   "m053",
+   "m054",
+   "m055"
+  ],
+  "note": "前置き。立替者は田中（送信者まゆかではない）"
+ },
+ {
+  "id": "m053",
+  "action": "new_receipt",
+  "memo": "ガイドの登山口駐車場（田中立替）",
+  "amount": 1000,
+  "date": "2026-12-15"
+ },
+ {
+  "id": "m054",
+  "action": "duplicate_of",
+  "target": "m034",
+  "note": "田中が12/9に送ったものと同じ。送信者が違う"
+ },
+ {
+  "id": "m055",
+  "action": "new_receipt",
+  "memo": "ガイドの消耗品 テーピング・絆創膏等（田中立替）",
+  "amount": 1738,
+  "date": "2026-12-15",
+  "method": "現金"
+ },
+ {
+  "id": "m056",
+  "action": "memo_for",
+  "target": [
+   "m053",
+   "m055"
+  ],
+  "note": "「全部」だが駐車場は消耗品ではない。m054は重複なので対象外"
+ },
+ {
+  "id": "m057",
+  "action": "needs_human",
+  "note": "秘書への質問。返答が必要"
+ },
+ {
+  "id": "m058",
+  "action": "new_receipt",
+  "memo": "山岳保険の保険料（11月分）",
+  "amount": 24440,
+  "date": "2026-11-28",
+  "note": "振込受付書。保険料24,000+手数料440。用途は推測、要確認。前月分"
+ },
+ {
+  "id": "m059",
+  "action": "ignore",
+  "note": "秘書（システム）からの質問"
+ },
+ {
+  "id": "m060",
+  "action": "answer",
+  "q_n": [
+   1,
+   2
+  ],
+  "answers": {
+   "1": "現金",
+   "2": "お客さんの昼ごはん"
+  },
+  "ref": "m059",
+  "note": "区切りなし"
+ },
+ {
+  "id": "m061",
+  "action": "answer",
+  "q_n": [
+   3
+  ],
+  "answers": {
+   "3": "テーピング等（既にm056で回答済み）"
+  },
+  "ref": "m059"
+ },
+ {
+  "id": "m062",
+  "action": "needs_human",
+  "note": "質問1に田中は「現金」、まゆかは「自分が立替かも」。立替者が矛盾"
+ },
+ {
+  "id": "m063",
+  "action": "no_receipt_expense",
+  "amount": 2340,
+  "date": "2026-12-19",
+  "memo": "山小屋の灯油 18L",
+  "method": "現金",
+  "note": "翌日m067で証憑が来る。二重計上しないこと"
+ },
+ {
+  "id": "m064",
+  "action": "new_receipt",
+  "memo": "スタッフ3人の年末おつかれさま会",
+  "amount": 15990,
+  "date": "2026-12-19",
+  "method": "現金",
+  "note": "お預り20,000ではなく合計15,990"
+ },
+ {
+  "id": "m065",
+  "action": "ignore"
+ },
+ {
+  "id": "m066",
+  "action": "ignore"
+ },
+ {
+  "id": "m067",
+  "action": "new_receipt",
+  "memo": "山小屋の灯油 18L",
+  "amount": 2340,
+  "date": "2026-12-19",
+  "method": "現金",
+  "links_to": "m063",
+  "note": "m063の証憑。m063と統合して1件。「昨日の」だけで、直前は飲み会の話なので紛らわしい"
+ },
+ {
+  "id": "m068",
+  "action": "answer",
+  "q_n": [
+   2
+  ],
+  "answers": {
+   "2": "セブンイレブンのレシート（p029）お客さんの昼食"
+  },
+  "ref": "m059",
+  "also": "new_receipt",
+  "amount": 1342,
+  "date": "2026-12-17",
+  "method": "カード",
+  "note": "田中宛の質問2の証憑をまゆかが写真で回答"
+ },
+ {
+  "id": "m069",
+  "action": "no_receipt_expense",
+  "amount": 5000,
+  "date": "2026-12-20",
+  "memo": "ガソリン（概算）",
+  "method": "カード",
+  "note": "「くらい」=概算。カード明細で確定させる"
+ },
+ {
+  "id": "m070",
+  "action": "needs_human",
+  "note": "支出ではなく売上（現金受取）"
+ },
+ {
+  "id": "m071",
+  "action": "new_receipt",
+  "memo": null,
+  "amount": null,
+  "date": "2026-12-20",
+  "note": "写真が切れていて合計が¥2,3..までしか読めない。灯油らしい"
+ },
+ {
+  "id": "m072",
+  "action": "memo_for",
+  "target": "m071",
+  "amount": 2380,
+  "note": "金額を本人の記憶で補う（要確認）。用途は書いていない"
+ },
+ {
+  "id": "m073",
+  "action": "ignore"
+ }
+]

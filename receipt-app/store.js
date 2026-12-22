@@ -36,7 +36,9 @@
       putPhoto: (id, dataUrl) => call('putPhoto', id, dataUrl),
       getPhoto: id => call('getPhoto', id),
       dropPhotos: ids => call('dropPhotos', ids),
-      ocr: id => call('ocrPhoto', id)
+      ocr: id => call('ocrPhoto', id),
+      // チャットの受け口（gas-chat）が置いた、まだ取り込んでいないもの
+      inbox: async () => JSON.parse((await call('loadInbox')) || '[]')
     };
   };
   // IndexedDB が使えない環境では、開いている間だけメモリに置く

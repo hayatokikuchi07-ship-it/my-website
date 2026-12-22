@@ -328,8 +328,8 @@
 
   /* ---------- その他：取り込み・設定・ゴミ箱 ---------- */
   function vMore() {
-    if (staff()) return `<h2>その他</h2><div class="opts"><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button></div><p class="muted" style="margin-top:16px">いま「${esc(S.settings.user)}」（スタッフ）で使っています。上で人を切り替えられます。</p>`;
-    return `<h2>その他</h2><div class="opts">${A.ext.tab ? '<button class="btn" data-go="pay" data-ptab="pset">払うの設定（自社の名前・取引先・給与の決まり）</button>' : ''}<button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="stores">お店ごとにまとめて答える（溜まった分）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
+    if (staff()) return `<h2>その他</h2><div class="opts"><button class="btn" data-go="chat">秘書チャット（送ったものの記録・試す）${(() => { const n = ((S.chat && S.chat.human) || []).filter(h => !h.done).length; return n ? `：見るもの ${n}件` : ""; })()}</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button></div><p class="muted" style="margin-top:16px">いま「${esc(S.settings.user)}」（スタッフ）で使っています。上で人を切り替えられます。</p>`;
+    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="chat">秘書チャット（送ったものの記録・試す）${(() => { const n = ((S.chat && S.chat.human) || []).filter(h => !h.done).length; return n ? `：見るもの ${n}件` : ""; })()}</button>${A.ext.tab ? '<button class="btn" data-go="pay" data-ptab="pset">払うの設定（自社の名前・取引先・給与の決まり）</button>' : ''}<button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="stores">お店ごとにまとめて答える（溜まった分）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
       <p class="muted" style="margin-top:16px">保存先：${esc(Store.name)}</p>`;
   }
   function vImport() {
@@ -466,7 +466,7 @@
   }
 
   /* ---------- 枝の画面に渡す道具 ---------- */
-  Object.defineProperty(A, 'S', { get: () => S }); Object.defineProperty(A, 'X', { get: () => X });
+  Object.defineProperty(A, 'S', { get: () => S }); Object.defineProperty(A, 'X', { get: () => X }); Object.defineProperty(A, 'R', { get: () => R });
   Object.assign(A, { esc, yen, Store, commit, render: () => render(), recompute: () => recompute(), go: v => { view = v; render(); }, log, uid, now, toast, ask,
     trashItem: (kind, data) => { S.trash.push({ kind, ts: now(), user: S.settings.user, label: `${kind === 'invoice' ? '請求書' : kind} ${data.file || data.id}`, data }); log(data.id, 'ゴミ箱へ', '', ''); },
     download: (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
@@ -474,7 +474,7 @@
 
   /* ---------- 描画とイベント ---------- */
   function render() {
-    if (staff() && !['home', 'shoot', 'whatis', 'more', 'trash'].includes(view)) view = 'home'; // スタッフに経理の画面は出さない
+    if (staff() && !['home', 'shoot', 'whatis', 'more', 'trash', 'chat'].includes(view)) view = 'home'; // スタッフに経理の画面は出さない
     renderHeader();
     const V = Object.assign({ stores: vStores, home: vHome, shoot: vShoot, whatis: vWhatIs, list: vList, more: vMore, import: vImport, settings: vSettings, trash: vTrash, historyall: vHistoryAll }, A.ext.views);
     $('#main').innerHTML = (V[view] || vHome)();
@@ -539,6 +539,8 @@
     if (A.ext.blank) { const b = A.ext.blank(); S.pay = Object.assign(b, S.pay || {}); ['settings', 'payrollSettings', 'taxSettings'].forEach(k => { S.pay[k] = Object.assign(b[k], (S.pay || {})[k] || {}); }); }
     // Google ドライブ版では、ログインしている人の名前で記録する
     if (Store.whoami) { try { const me = await Store.whoami(); if (me) { if (!S.settings.users.includes(me)) S.settings.users.push(me); S.settings.user = me; } } catch (e) { } }
-    recompute(); render();
+    recompute();
+    if (A.ext.load) { try { await A.ext.load(); } catch (e) { } }
+    render();
   })();
 })();

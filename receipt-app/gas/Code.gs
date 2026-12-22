@@ -66,6 +66,17 @@ function getPhoto(id) {
 function dropPhotos(ids) { const d = sub_('photos'); ids.forEach(function (id) { const f = file_(d, id + '.jpg'); if (f) f.setTrashed(true); }); return true; }
 
 /**
+ * チャットの受け口（gas-chat フォルダの別プログラム）が inbox に置いた1通ずつのファイルを返す。
+ * 取り込んだかどうかはアプリ側が state.chat.log の id で見る（同じものは2回入らない）。ファイルは消さない。
+ * 30日より古いものは、もう取り込み済みのはずなので読まない（速さのため）。
+ */
+function loadInbox() {
+  const it = sub_('inbox').getFiles(), out = [], since = Date.now() - 30 * 864e5;
+  while (it.hasNext()) { const f = it.next(); if (f.getDateCreated().getTime() < since) continue; try { out.push(JSON.parse(f.getBlob().getDataAsString('UTF-8'))); } catch (e) { } }
+  return JSON.stringify(out);
+}
+
+/**
  * 1日1回の控え：その日に最初に保存したときの中身を backups/state-YYYY-MM-DD.json に残す。
  * 誤操作で中身が壊れても、前の日の状態に戻せる。（控えは消さない。容量が気になったら手で整理）
  */

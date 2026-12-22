@@ -219,7 +219,7 @@
   C.compute = state => {
     const S = state.settings, D = state.decisions || [];
     const rows = (state.cardRows || []).slice();
-    const recs = (state.receipts || []).map(r => ({ ...r, ext: r.manual ? { ...C.readReceipt(r.text, r), ...r.manual, problems: [] } : C.readReceipt(r.text, r) }));
+    const recs = (state.receipts || []).filter(r => !r.mergedInto).map(r => ({ ...r, ext: r.manual ? { ...C.readReceipt(r.text, r), ...r.manual, problems: [] } : C.readReceipt(r.text, r) }));
     const payOv = new Map((state.decisions || []).filter(d => d.type === 'platpay').map(d => [d.platform, d.pay]));
     const plats = (state.platform || []).map(p => payOv.has(p.id) ? { ...p, pay: payOv.get(p.id) } : p);
     const dec = (type) => D.filter(d => d.type === type);
@@ -240,6 +240,8 @@
         if (same || textSame) { suspect.set(b.id, a.id); break; }
       }
     }
+    // チャットで「読めない写真 → すぐ撮り直し」と送られたもの：読めない方を重複の疑いにする（人が確かめる）
+    recs.forEach(r => { if (r.retakeBy && !res.dupOf.has(r.id) && !notDup.has(r.id) && recs.some(x => x.id === r.retakeBy)) suspect.set(r.id, r.retakeBy); });
     const live = recs.filter(r => !res.dupOf.has(r.id) && !suspect.has(r.id));
 
     /* 2. 人が付けたひも付け */
@@ -381,7 +383,7 @@
       const evRecs = t.evidence.map(id => recBy.get(id)).filter(Boolean);
       t.flags = [];
       if (!t.content) t.flags.push('内容なし');
-      if (!t.evidence.length && !t.transfer && !(t.src && t.src.card && (ruleFor(S, t.payeeRaw).noEvidence || okNoEv.has(t.src.id)))) t.flags.push('証拠なし');
+      if ((!t.evidence.length || (evRecs.length && evRecs.every(e => e.textOnly))) && !t.transfer && !(t.src && t.src.card && (ruleFor(S, t.payeeRaw).noEvidence || okNoEv.has(t.src.id)))) t.flags.push('証拠なし');
       if (S.checkInvoiceNo && evRecs.length && !evRecs.some(e => e.ext.tnum)) t.flags.push('T番号なし');
       if (t.taxLines.some(x => x.guessed)) t.flags.push('税率は仮');
       t.status = openIds.has(t.id) ? 'これ何？' : (ov[t.id] && ov[t.id].confirmed ? '確定' : '確認待ち');
