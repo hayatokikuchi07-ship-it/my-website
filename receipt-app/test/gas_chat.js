@@ -10,11 +10,11 @@ const mkFolder = (name, parent) => { const d = mkFile(name, null, 'folder', pare
   getFoldersByName: n => iter([...files.values()].filter(x => x.parent === d.id && x.name === n && x.type === 'folder')),
   createFolder: n => mkFolder(n, d.id), createFile: (a, b, c) => typeof a === 'string' ? mkFile(a, b, c, d.id) : (a.parent = d.id, a) }); return d; };
 const root = mkFolder('データ', null);
-const props = { FOLDER_ID: root.id, LINE_TOKEN: 'x', CW_TOKEN: 'y', CW_BOT_ID: '999', ALLOWED: JSON.stringify({ U1: 'まゆか', U2: '田中', 'cw:5': '佐藤' }), ASK_TO: 'G1' };
+const props = { FOLDER_ID: root.id, LINE_TOKEN: 'x', CW_TOKEN: 'y', CW_BOT_ID: '999', ALLOWED: JSON.stringify({ U1: 'まゆか', U2: '田中', 'cw:5': '佐藤' }) };
 const sent = [];
 let ocrText = '';
 const ctx = { Logger: { log: () => { } }, JSON, String, Error, Date, Math, console,
-  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, setProperties: o => Object.assign(props, o) }) },
   DriveApp: { getFolderById: id => files.get(id), getFileById: id => files.get(id) },
   Drive: { Files: { insert: (meta) => { const d = mkFile(meta.title, ocrText, 'doc', meta.parents[0].id); return { id: d.id }; } } },
   DocumentApp: { openById: id => ({ getBody: () => ({ getText: () => files.get(id).data }) }) },
@@ -24,6 +24,8 @@ const ctx = { Logger: { log: () => { } }, JSON, String, Error, Date, Math, conso
   ScriptApp: { getProjectTriggers: () => [], newTrigger: () => { const c = { timeBased: () => c, onWeekDay: () => c, atHour: () => c, create: () => { } }; return c; }, WeekDay: { MONDAY: 1 } },
   UrlFetchApp: { fetch: (url, opt) => {
     if (/api-data\.line\.me/.test(url) || /download\.example/.test(url)) return { getBlob: () => mkFile('blob', 'IMG', 'image/jpeg', null).getBlob() };
+    const gm = url.match(/bot\/group\/(\w+)\/member\/(\w+)/);
+    if (gm) { const ok = gm[1] === 'G1' && gm[2] === 'U3'; return { getResponseCode: () => ok ? 200 : 404, getContentText: () => JSON.stringify({ displayName: '佐藤' }) }; }
     if (/chatwork\.com\/v2\/rooms\/\d+\/files/.test(url)) return { getContentText: () => JSON.stringify({ download_url: 'https://download.example/1' }) };
     sent.push({ url, body: opt && opt.payload }); return {};
   } } };
@@ -38,6 +40,11 @@ const ok = (c, m) => { if (!c) errs.push(m); };
 const t0 = Date.parse('2026-12-21T01:00:00Z');
 const line = (uid, mid, msg, min, src) => ({ events: [{ type: 'message', replyToken: 'r' + mid, timestamp: t0 + min * 6e4, source: src || { type: 'group', groupId: 'G1', userId: uid }, message: { id: mid, ...msg } }] });
 
+// 0. 最初に招待されたグループが秘書のグループになる。2つ目のグループからは抜ける
+post({ events: [{ type: 'join', replyToken: 'j1', timestamp: t0, source: { type: 'group', groupId: 'G1' } }] });
+ok(props.GROUP_ID === 'G1' && props.ASK_TO === 'G1' && /秘書です/.test(last()), '秘書のグループにならない');
+post({ events: [{ type: 'join', replyToken: 'j2', timestamp: t0, source: { type: 'group', groupId: 'G9' } }] });
+ok(props.GROUP_ID === 'G1' && sent.some(x => /G9\/leave/.test(x.url)), '2つ目のグループから抜けない');
 // 1. 合言葉なし → 捨てる
 post(line('U1', '1', { type: 'text', text: 'こんにちは' }, 0), 'wrong');
 ok(!sub('inbox'), '合言葉なしで保存された');
@@ -46,6 +53,9 @@ function sub(n) { const it = root.getFoldersByName(n); if (!it.hasNext()) return
 let n = sent.length; post(line('UX', '2', { type: 'text', text: '今日寒いね' }, 0)); ok(sent.length === n, '未登録の雑談に返事した');
 post(line('UX', '3', { type: 'text', text: '登録' }, 0)); ok(/登録コードを伝えてください：UX/.test(last()), '登録コードを返さない');
 ok(!sub('inbox'), '未登録の人のものを保存した');
+// 2b. 秘書のグループの人は、登録しなくても LINE の表示名で受け付ける
+post(line('U3', '5', { type: 'text', text: 'タクシー 1,500円 現金 レシートなし' }, 0));
+ok(/記録しました/.test(last()) && sub('inbox').some(f => JSON.parse(f.data).from === '佐藤'), 'グループの人を受け付けない：' + last());
 // 3. 一言 → 写真（2分後）：組になる
 post(line('U1', '10', { type: 'text', text: '灯油 山荘' }, 1));
 ocrText = 'コメリ\n2026年12月21日\n合計 ¥5,920\nVISA';

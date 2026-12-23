@@ -81,8 +81,16 @@ function register_(id) { return 'まだ登録されていません。経理の�
 
 /* ---------- LINE ---------- */
 function lineEvent_(ev) {
+  // 秘書を最初に招待したグループを「秘書のグループ」にする。2つ目以降のグループには入らない（知らない所で使われないように）
+  if (ev.type === 'join' && ev.source.type === 'group') {
+    const g = prop_('GROUP_ID');
+    if (!g) { PropertiesService.getScriptProperties().setProperties({ GROUP_ID: ev.source.groupId, ASK_TO: prop_('ASK_TO') || ev.source.groupId }); return lineReply_(ev.replyToken, '秘書です。このグループに、使ったときのレシートの写真と「何に使ったか」の一言を送ってください。レシートがないときは「タクシー 2,300円 現金 レシートなし」のように文字だけで大丈夫です。'); }
+    if (g !== ev.source.groupId) { lineReply_(ev.replyToken, 'このグループでは使えません。'); UrlFetchApp.fetch('https://api.line.me/v2/bot/group/' + ev.source.groupId + '/leave', { method: 'post', headers: { Authorization: 'Bearer ' + prop_('LINE_TOKEN') }, muteHttpExceptions: true }); }
+    return;
+  }
   if (ev.type !== 'message') return;
-  const who = allowed_()[ev.source.userId];
+  // 送れる人：秘書のグループに入っている人（グループに招待する＝ドライブの共有と同じ考え方）。ALLOWED に書いた人は、その名前で記録
+  const who = allowed_()[ev.source.userId] || memberName_(ev.source);
   // グループでは、登録していない人の雑談に毎回返事をしない（「登録」と送ったときだけ答える）
   if (!who) { if (ev.source.type === 'user' || (ev.message.type === 'text' && /^登録$/.test(String(ev.message.text).trim()))) lineReply_(ev.replyToken, register_(ev.source.userId)); return; }
   Logger.log('room: ' + (ev.source.groupId || ev.source.userId));   // ASK_TO に入れる ID（実行数のログで見られる）
@@ -96,6 +104,17 @@ function lineEvent_(ev) {
   else return;
   const reply = handle_(msg);
   if (reply) lineReply_(ev.replyToken, reply);
+}
+// グループの人の LINE の表示名（最初に見た名前を覚えておき、表示名を変えても記録の名前は変わらないようにする）
+function memberName_(src) {
+  const names = JSON.parse(prop_('NAMES') || '{}');
+  if (names[src.userId]) return names[src.userId];
+  if (src.type !== 'group' || src.groupId !== prop_('GROUP_ID')) return null;
+  const r = UrlFetchApp.fetch('https://api.line.me/v2/bot/group/' + src.groupId + '/member/' + src.userId, { headers: { Authorization: 'Bearer ' + prop_('LINE_TOKEN') }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return null;
+  const n = JSON.parse(r.getContentText()).displayName || null;
+  if (n) { names[src.userId] = n; PropertiesService.getScriptProperties().setProperty('NAMES', JSON.stringify(names)); }
+  return n;
 }
 function lineReply_(token, text) {
   UrlFetchApp.fetch('https://api.line.me/v2/bot/message/reply', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + prop_('LINE_TOKEN') }, payload: JSON.stringify({ replyToken: token, messages: [{ type: 'text', text: text }] }), muteHttpExceptions: true });
