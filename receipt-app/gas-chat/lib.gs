@@ -43,6 +43,7 @@
     if ((m = s.match(/(?:^|[^\d])(\d{2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})(?!\d)/))) return mk(2000 + +m[1], +m[2], +m[3]);
     return null;
   };
+  C.addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   C.days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 
   /* ---------- OCR のよくある誤読をなおす（数字のとなりだけ） ---------- */
@@ -180,26 +181,67 @@
   };
 
   // プラットフォーム明細（Amazon 注文履歴など）：注文ごとにまとめる
+  // ネットの注文履歴（Amazon・楽天・Yahoo など）。形はサイトや書き出し方でばらばらなので、列名から探す。
+  // 商品ごとの金額があれば商品ごとに持つ（カードは商品ごと・発送ごとに別の日に請求されることがあるため）
   C.readPlatformCsv = (text, platform, fileName) => {
-    const rows = C.parseCSV(text); const h = rows[0];
-    const di = findCol(h, [/注文日|請求日|日付|取引日/]);
-    const oi = findCol(h, [/注文番号|取引ID|請求書番号|ID/]);
-    const ni = findCol(h, [/商品名|品名|内容|キャンペーン/]);
-    const ti = findCol(h, [/注文合計|合計|請求額|金額/]);
-    const pi = findCol(h, [/支払い?方法/]);
+    // 列に分けてから文字をそろえる（全角の「，」を先にそろえると、列の区切りと間違える）
+    const all = C.parseCSV(text).map(r => r.map(x => C.nfkc(x)));
+    // 表の上にタイトルの行があるファイル：「注文日」などの列名がある行を見出しにする
+    let hi = all.findIndex((r, i) => i < 8 && r.some(x => /注文日|購入日|請求日|取引日|日付/.test(C.nfkc(x))));
+    if (hi < 0) hi = 0;
+    const h = all[hi], rows = all.slice(hi + 1);
+    const di = findCol(h, [/注文日|購入日|請求日|日付|取引日/]);
+    const oi = findCol(h, [/注文番号|注文ID|受注番号|取引ID|請求書番号|^ID$/]);
+    const ni = findCol(h, [/商品名|品名|商品|内容|キャンペーン/]);
+    const qi = findCol(h, [/数量|個数/]);
+    const ui = findCol(h, [/単価|商品価格|価格\(税込\)|^価格/]);
+    const si = findCol(h, [/商品小計|商品の小計|小計|商品金額|明細金額/]);
+    const ti = findCol(h, [/注文合計|お支払い?金額|支払金額|合計金額|^合計|請求額|注文金額|^金額/]);
+    const shi = findCol(h, [/配送料|送料/]);
+    // 値引きの列は複数あることがある（ポイント・ギフトカード・クーポン）：全部足す
+    const ptis = h.map((x, i) => /ポイント|ギフト|クーポン|割引/.test(C.nfkc(x)) && !/獲得|付与/.test(C.nfkc(x)) ? i : -1).filter(i => i >= 0);
+    const sti0 = findCol(h, [/ストア|ショップ|店舗|出品者|販売者/]);
+    const pi = findCol(h, [/支払い?方法|決済方法/]);
+    const sti = findCol(h, [/^状態|ステータス|キャンセル/]);
     const map = new Map();
-    rows.slice(1).forEach((r, k) => {
-      const ref = (oi >= 0 ? r[oi] : '') || `${platform}-${k + 1}`;
-      const date = C.parseDate(r[di] || ''); const total = C.num(r[ti] || '')[0];
-      if (!date || total == null) return;
-      if (!map.has(ref)) map.set(ref, { id: `${platform}|${ref}`, platform, ref, file: fileName || '', date, total, pay: pi >= 0 ? r[pi] : '', items: [] });
-      if (ni >= 0 && r[ni]) map.get(ref).items.push(r[ni]);
+    const n1 = v => { const x = C.num(v || ''); return x.length ? x[0] : null; };
+    rows.forEach((r, k) => {
+      if (!r.some(x => String(x).trim())) return;
+      const date = C.parseDate(r[di] || '');
+      // 注文番号がない履歴（Yahoo など）：同じ日・同じお店の行を1つの注文にまとめる
+      const ref = (oi >= 0 ? String(r[oi]).trim() : '') || (sti0 >= 0 && date ? `${date}-${String(r[sti0]).trim()}` : `${platform}-${k + 1}`);
+      if (!date && !map.has(ref)) return;
+      if (!map.has(ref)) map.set(ref, { id: `${platform}|${ref}`, platform, ref, file: fileName || '', date, total: null, pay: pi >= 0 ? r[pi] : '', store: sti0 >= 0 ? String(r[sti0] || '').trim() : '', items: [], lines: [], shipping: 0, points: 0, _pts: {} });
+      const o = map.get(ref);
+      // 金額の列が1つだけのファイル（Yahoo の「金額」など）は、行ごとの金額。注文の合計は行を足して出す
+      const lineOnly = si < 0 && ui < 0 && ni >= 0;
+      const tot = ti >= 0 && !lineOnly ? n1(r[ti]) : null; if (tot != null && (o.total == null || tot > o.total)) o.total = tot;
+      if (shi >= 0) { const v = n1(r[shi]); if (v) o.shipping = Math.max(o.shipping, v); }
+      ptis.forEach(i => { const v = n1(r[i]); if (v) o._pts[i] = Math.max(o._pts[i] || 0, Math.abs(v)); });
+      if (sti0 >= 0 && r[sti0] && !o.store) o.store = String(r[sti0]).trim();
+      if (pi >= 0 && r[pi] && !o.pay) o.pay = r[pi];
+      let name = ni >= 0 ? String(r[ni] || '').trim() : '';
+      if (/^[(（]\d+点[)）]$/.test(name)) name = '';   // 楽天の「（2点）」の行は注文のまとめ行
+      if (name) o.items.push(name);
+      const q = qi >= 0 ? (n1(r[qi]) || 1) : 1;
+      let amt = si >= 0 ? n1(r[si]) : lineOnly && ti >= 0 ? n1(r[ti]) : null;
+      if (amt == null && ui >= 0) { const u = n1(r[ui]); if (u != null) amt = u * q; }
+      const cancelled = sti >= 0 && /^キャンセル|キャンセル済|^取消|未発送|発送前/.test(String(r[sti] || '').trim());
+      if (name && amt != null) o.lines.push({ name, amount: amt, qty: q, cancelled });
     });
-    return [...map.values()];
+    return [...map.values()].map(o => {
+      o.points = Object.values(o._pts).reduce((a, v) => a + v, 0); delete o._pts;
+      const sum = o.lines.filter(l => !l.cancelled).reduce((a, l) => a + l.amount, 0);
+      if (o.total == null) o.total = o.lines.length ? sum + o.shipping - o.points : null;
+      // 合計が商品＋送料より少なく、ポイントの列がないとき：差をポイント・ギフト券の利用とみなす
+      if (o.lines.length && !o.points && o.total != null && sum + o.shipping > o.total) o.points = sum + o.shipping - o.total;
+      return o;
+    }).filter(o => o.date && o.total != null);
   };
 
   /* ---------- 既定の設定（全部、画面から変えられる） ---------- */
   C.defaultSettings = () => ({
+    usePay: false,              // 払う（請求書・給与・税金）の画面を出すか
     businesses: ['事業A', '事業B'],
     // 区分＝勘定科目の名前。会計ソフトの科目名に合わせて書き換える
     categories: ['仕入高', '消耗品費', '車両費', '荷造運賃', '広告宣伝費', '通信費', '支払手数料', '旅費交通費', '会議費', '接待交際費', '修繕費', '水道光熱費', '雑費'],
@@ -265,7 +307,9 @@
     const open = rows.filter(r => !forced.has(r.id));
     const cand = new Map(), back = new Map();
     open.forEach(r => {
-      const list = evAll.filter(e => (e.amount === r.amount || e.alt === r.amount) && r.amount !== 0 && Math.abs(C.days(r.date, e.date)) <= e.tol)
+      // Amazon・楽天・Yahoo のカード明細は、ネットの注文とは 5b（商品の組み合わせ）で結ぶ。ここでは注文の合計どうしで結ばない
+      const online = !!C.siteOf(r.payee);
+      const list = evAll.filter(e => !(e.kind === 'platform' && (online || C.siteOf(e.name))) && (e.amount === r.amount || e.alt === r.amount) && r.amount !== 0 && Math.abs(C.days(r.date, e.date)) <= e.tol)
         .map(e => ({ e, s: e.kind === 'platform' ? Math.max(C.sim(r.payee, e.name), /amazon|アマゾン/.test(C.normName(r.payee)) && /amazon/i.test(e.name) ? 1 : 0, /facebk|meta|facebook/.test(C.normName(r.payee)) && /meta|facebook/i.test(e.name) ? 1 : 0) : C.sim(r.payee, e.name) }))
         // 現金の印だけのレシートは、お店の名前も合うときだけ候補にする
         .filter(x => !(x.e.cashOnly && x.s < 0.5));
@@ -306,6 +350,12 @@
       if (hits.length === 1) hits[0].forEach(r => { setLink(r.id, p.id, '自動（分割請求）'); usedR.add(r.id); }), usedE.add(p.id);
     });
 
+    /* 5b. ネットの注文：カードの1行 = 1つの注文の「一部の商品」（発送ごと・商品ごとに別の日に請求される） */
+    const om = C.matchOnline(open.filter(r => !usedR.has(r.id)), plats.filter(p => !usedE.has(p.id)), S);
+    om.links.forEach(l => { setLink(l.row, l.order, l.how); usedR.add(l.row); res.partLines = res.partLines || new Map(); res.partLines.set(l.row, l.names); });
+    om.ambiguous.forEach(a => { usedR.add(a.row); res.whatIs.push({ kind: 'ambiguous', row: a.row, options: a.orders, q: 'ネットの注文のどれか決められません（同じ金額の組み合わせが複数）。どれですか？' }); });
+    res.online = om;
+
     /* 6. 残ったものを「これ何？」へ */
     const latest = rows.reduce((m, r) => r.date > m ? r.date : m, '');
     open.forEach(r => {
@@ -336,7 +386,9 @@
       else res.whatIs.push({ kind: 'unknownpay', receipt: r.id, q: '現金かカードか分かりません' });
     });
     plats.forEach(p => {
-      if (res.linkBy.has(p.id) || usedE.has(p.id) || ambE.has(p.id)) return;
+      if (res.linkBy.has(p.id) || usedE.has(p.id) || ambE.has(p.id) || (res.online && res.online.touched.has(p.id))) return;
+      // 注文の領収書（注文番号が書いてある写真）がカード明細と結ばれていれば、その注文は見つかっている
+      if (p.ref && p.ref.length >= 8 && recs.some(r => res.linkBy.has(r.id) && (r.text || '').includes(p.ref))) return;
       if (/ギフト|残高|ポイント/.test(p.pay || '')) return; // カード以外で払った注文 → 取引一覧に独立した行として出す
       res.whatIs.push({ kind: 'platformmissing', platform: p.id, q: 'この注文に当たるカード明細が見つかりません' });
     });
@@ -356,7 +408,7 @@
       const ev = (res.link.get(r.id) || []).map(id => recBy.get(id) || platBy.get(id)).filter(Boolean);
       const rec = ev.find(e => e.ext), pl = ev.find(e => e.items);
       const t = { id: 'T:' + r.id, date: r.date, payee: rec ? (rec.ext.store || r.payee) : r.payee, payeeRaw: r.payee, amount: r.amount, method: r.card,
-        content: [rec && rec.memo, ...(pl ? pl.items : []), ...(rec ? rec.ext.items : [])].filter(Boolean).slice(0, 4).join(' / '), receiptTax: rec && rec.ext.total === r.amount ? rec.ext.taxLines : null, evidence: ev.map(e => e.id), link: ev.length ? res.linkBy.get(ev[0].id).how : '', src: r };
+        content: [rec && rec.memo, ...(res.partLines && res.partLines.has(r.id) ? res.partLines.get(r.id) : pl ? pl.items : []), ...(rec ? rec.ext.items : [])].filter(Boolean).slice(0, 4).join(' / '), receiptTax: rec && rec.ext.total === r.amount ? rec.ext.taxLines : null, evidence: ev.map(e => e.id), link: ev.length ? res.linkBy.get(ev[0].id).how : '', src: r };
       tx.push(t);
     });
     recs.forEach(r => {
@@ -392,6 +444,9 @@
       if (t.taxLines.some(x => x.guessed)) t.flags.push('税率は仮');
       t.status = openIds.has(t.id) ? 'これ何？' : (ov[t.id] && ov[t.id].confirmed ? '確定' : '確認待ち');
     });
+    // 項目の提案（過去の答えから）：決まりがないお店は、前に人が付けた項目を出す（freee の「推測」と同じ）。確定は人
+    { const seen = new Map(); tx.forEach(t => { const o = ov[t.id]; if (o && o.category) { const k = C.normName(t.payeeRaw || t.payee); const m = seen.get(k) || new Map(); m.set(o.category, (m.get(o.category) || 0) + 1); seen.set(k, m); } });
+      tx.forEach(t => { if (t.category || (ov[t.id] && ov[t.id].category)) return; const m = seen.get(C.normName(t.payeeRaw || t.payee)); if (!m) return; const [cat] = [...m.entries()].sort((a, b) => b[1] - a[1])[0]; t.category = cat; t.suggestedBy = '前に同じお店で付けた項目'; }); }
     // 二重の疑い：証拠のないカード明細と、カード明細に結ばれていないレシートが、金額ほぼ同じ・日付が近い
     const loneCard = tx.filter(t => t.src && t.src.card && !t.evidence.length && !t.transfer);
     const loneRec = tx.filter(t => t.src && t.src.ext && !/現金/.test(t.method));
@@ -402,7 +457,7 @@
     }));
     tx.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
 
-    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs) };
+    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs), online: res.online };
   };
 
   function ruleFor(S, text) {
@@ -432,6 +487,80 @@
     return s;
   }
   C.ruleFor = ruleFor;
+
+  /* ---------- ネットの注文とカード明細の突き合わせ（商品の組み合わせ） ---------- */
+  // どのサイトか：カード明細の名前・注文履歴の名前の両方から決める（Amazon と楽天を取り違えない）
+  const SITE = [['amazon', /amazon|amzn|アマゾン/], ['rakuten', /rakuten|楽天|ラクテン/], ['yahoo', /yahoo|ヤフー/], ['paypay', /^paypay/]];
+  // お店での「楽天ペイ」「PayPay」はネットの注文ではない。PAYPAY*〇〇 は Yahoo のお店のこともあるので、お店の名前が合うときだけ Yahoo の注文を探す
+  C.siteOf = s => { const n = C.normName(s).replace(/\s/g, ''); if (/楽天ペイ|ラクテンペイ|rakutenpay/.test(n)) return null; const k = SITE.find(([, re]) => re.test(n)); return k ? k[0] : null; };
+  C.ONLINE_DAYS = 60;   // 注文してから請求されるまで（取り寄せ・予約で長くなる）
+  // 決め方：
+  //  1. カードの1行ごとに「同じサイト・注文日から60日以内の注文の、まだ使っていない商品の組み合わせ（＋送料・−ポイント）」で金額がぴったりになるものを全部探す
+  //  2. 組み合わせが1つしかなく、その商品をほかの行が取り合っていないものから決める。決まったら、その商品を外してやり直す
+  //  3. 最後まで1つに決まらないものは「これ何？」（人が選ぶ）。勝手に選ばない
+  // 数量2以上の商品は1個ずつに分けて持つ（1個ずつ別に発送・請求されることがある。2個まとめての請求は2つを組み合わせれば同じ）
+  const unitize = lines => lines.flatMap(l => l.qty > 1 && l.qty <= 6 && l.amount % l.qty === 0 ? Array.from({ length: l.qty }, (_, i) => ({ ...l, key: l.key + 'u' + i, amount: l.amount / l.qty, unit: true })) : [l]);
+  C.matchOnline = (rows, orders, S) => {
+    const out = { links: [], ambiguous: [], touched: new Set(), left: [] };
+    const ord = orders.filter(o => !/コンビニ|代引|代金引換|銀行振込|後払い|ペイディ|Paidy|ギフト券のみ/.test(o.pay || '')).map(o => {
+      const lines = (o.lines && o.lines.length ? o.lines.filter(l => !l.cancelled) : [{ name: o.items.join(' / ') || o.ref, amount: o.total - (o.shipping || 0) + (o.points || 0) }]).map((l, i) => ({ ...l, key: o.id + '#' + i }));
+      return { o, site: C.siteOf(o.platform) || C.siteOf(o.items.join(' ')), lines: unitize(lines), ship: o.shipping || 0, pts: o.points || 0, usedLines: new Set(), shipUsed: false, ptsUsed: false };
+    });
+    const rws = rows.filter(r => C.siteOf(r.payee));
+    const siteOk = (r, x) => { const st = C.siteOf(r.payee); if (st === 'paypay') return x.site === 'yahoo' && C.sim(r.payee.replace(/^PAYPAY\*/i, ''), x.o.store || '') >= 0.5; return x.site === st; };
+    let wholeOnly = true;
+    const combosFor = r => {
+      const site = C.siteOf(r.payee), res = [];
+      ord.filter(x => siteOk(r, x) && r.date >= C.addDays(x.o.date, -3) && C.days(r.date, x.o.date) <= (S.onlineDays || C.ONLINE_DAYS)).forEach(x => {
+        const L = x.lines.filter(l => !x.usedLines.has(l.key)).slice(0, 14), n = L.length;
+        // 返品は、もう請求に使った商品の中から探す
+        if (r.amount < 0) { x.lines.forEach(l => { if (l.amount === -r.amount) res.push({ x, set: [l], ship: false, pts: false, refund: true }); }); return; }
+        for (let m = 1; m < (1 << n); m++) {
+          let sum = 0; const set = []; for (let i = 0; i < n; i++) if (m & (1 << i)) { sum += L[i].amount; set.push(L[i]); }
+          for (const sh of x.ship && !x.shipUsed ? [true, false] : [false]) for (const pt of x.pts && !x.ptsUsed ? [false, true] : [false])
+            if (sum + (sh ? x.ship : 0) - (pt ? x.pts : 0) === r.amount) res.push({ x, set, ship: sh, pts: pt });
+        }
+        // 商品の合計と注文の合計が1円ずれる（注文ごとに税を計算するお店）：まだ何も請求されていない注文は、注文の合計でも探す
+        if (!x.usedLines.size && r.amount > 0 && r.amount === x.o.total && !res.some(k => k.x === x && k.set.length === x.lines.length)) res.push({ x, set: x.lines.slice(), ship: !!x.ship, pts: !!x.pts });
+      });
+      // 1回目は「注文の全部」だけで決める（いちばん多い形）。2回目に商品の組み合わせ
+      return wholeOnly && r.amount > 0 ? res.filter(k => !k.x.usedLines.size && k.set.length === k.x.lines.length) : res;
+    };
+    const take = (r, c, how) => {
+      c.set.forEach(l => c.x.usedLines.add(l.key)); if (c.ship) c.x.shipUsed = true; if (c.pts) c.x.ptsUsed = true;
+      out.touched.add(c.x.o.id);
+      out.links.push({ row: r.id, order: c.x.o.id, names: (c.refund ? ['返品：'] : []).concat(c.set.map(l => l.name)), lines: c.set.map(l => l.key), how });
+    };
+    // 返品（マイナスの行）は、買ったときの行を全部決めてから探す
+    let open = rws.filter(r => r.amount > 0), changed = true;
+    for (const phase of [true, false]) { wholeOnly = phase; changed = true;
+    while (changed && open.length) {
+      changed = false;
+      const all = open.map(r => ({ r, c: combosFor(r) }));
+      // 取り合いの数え方：同じ商品の1個ずつは区別しない（残っている個数まで取り合えてよい）
+      const g = l => l.key.replace(/u\d+$/, '');
+      const claim = new Map(); all.forEach(({ r, c }) => c.forEach(k => k.set.forEach(l => claim.set(g(l), (claim.get(g(l)) || new Set()).add(r.id)))));
+      const cap = new Map(); ord.forEach(x => x.lines.filter(l => !x.usedLines.has(l.key)).forEach(l => cap.set(g(l), (cap.get(g(l)) || 0) + 1)));
+      for (const { r, c } of all) {
+        // 同じ商品の組み合わせでも、送料やポイントの付け方だけ違うものは1つとみなす
+        const uniq = [...new Map(c.map(k => [k.x.o.id + ':' + k.set.map(g).sort().join(','), k])).values()];
+        // 組み合わせが複数でも、お店の名前（楽天のショップ名・Yahoo のストア名）が合うものが1つだけならそれ
+        let pick = uniq;
+        if (uniq.length > 1) { const byStore = uniq.filter(k => k.x.o.store && C.sim(r.payee, k.x.o.store) >= 0.5); if (byStore.length === 1) pick = byStore; }
+        if (pick.length !== 1) continue;
+        const k = pick[0]; if (k.set.some(l => (claim.get(g(l)) || new Set()).size > (cap.get(g(l)) || 1))) continue;
+        take(r, k, k.refund ? '自動（返品）' : k.set.length === k.x.lines.length ? '自動（注文の全部）' : '自動（注文の一部・商品の組み合わせ）');
+        open = open.filter(x => x !== r); changed = true; break;
+      }
+    }
+    }
+    wholeOnly = false;
+    open = open.concat(rws.filter(r => r.amount < 0).filter(r => { const c = combosFor(r), u = [...new Map(c.map(k => [k.x.o.id + ':' + k.set[0].name, k])).values()]; if (u.length === 1) { take(r, u[0], '自動（返品）'); return false; } return true; }));
+    open.forEach(r => { const c = combosFor(r); if (c.length) { out.ambiguous.push({ row: r.id, orders: [...new Set(c.map(k => k.x.o.id))] }); c.forEach(k => out.touched.add(k.x.o.id)); } });
+    // まだ請求されていない商品（次の明細・キャンセル・ほかの払い方）
+    ord.forEach(x => x.lines.filter(l => !x.usedLines.has(l.key)).forEach(l => { if (x.usedLines.size) out.left.push({ order: x.o.id, name: l.name, amount: l.amount, date: x.o.date }); }));
+    return out;
+  };
   // 金額が少しだけ違う候補（ガソリンの確定額・外貨・手数料など）。自動では結ばず、人に見せるだけ。
   // 幅は Expensify の自動統合の基準（金額の差5%以内・7日以内）をまねた
   C.nearCandidates = (rows, amount, date, usedRowIds, pct = 5, dayTol = 7) => {

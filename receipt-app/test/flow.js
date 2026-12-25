@@ -17,7 +17,10 @@ const { chromium } = require('playwright');
   await p.selectOption('[data-field=business]', '山荘'); await p.click('[data-save]'); await p.waitForTimeout(300);
   await p.click('nav button[data-v=home]'); const conf = await p.locator('.tile.ok .n').first().innerText();
   await p.reload(); await p.waitForTimeout(600); const confAfterReload = await p.locator('.tile.ok .n').first().innerText();
-  await p.click('nav button[data-v=shoot]'); await p.locator('.list .it').first().click(); await p.click('[data-trash]'); await p.waitForTimeout(300);
+  await p.click('nav button[data-v=shoot]');
+  // カード明細と結ばれていないレシートを開く（結ばれたものはゴミ箱に入れられない）
+  for (let i = 0; i < 10; i++) { await p.locator('.list .it').nth(i).click(); if (await p.locator('[data-trash]').count()) break; await p.locator('[data-close]').first().click(); await p.click('nav button[data-v=shoot]'); }
+  await p.click('[data-trash]'); await p.waitForTimeout(300);
   await p.click('nav button[data-v=more]'); await p.click('text=ゴミ箱'); const tr = await p.locator('.list .it').count();
   await p.click('[data-emptytrash]'); await p.click('[data-ok]'); await p.waitForTimeout(2000); // デモに払うのデータも入ったので、計算し直しに時間がかかる
   const tr2 = await p.locator('.list .it').count(); if (process.env.DBG) console.log(await p.locator('#main').innerText());

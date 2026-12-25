@@ -11,6 +11,8 @@
   let S = null, R = null, X = null, view = 'home', filt = 'all', search = '', qIndex = 0, month = 'all', qg = null;
   // 画面に出す状態の名前（中の名前はそのまま）
   // 使う人の役割：スタッフは「撮る」「確認（レシート・カードだけ）」だけを見る。経理は全部（設定で人ごとに決める）
+  // 払う（請求書・給与・税金）は、先方の優先順位が低いので、設定で「使う」にしたときだけ出す（中身は残してある）
+  const payOn = () => !!(S && S.settings && S.settings.usePay);
   const staff = () => ((S.settings.roles || {})[S.settings.user] || '経理') === 'スタッフ';
   const STJ = { 'これ何？': '要確認', '確認待ち': '確定前', '確定': '確定' };
   // 枝（支払い・給与・税金…）の画面が使う入口。枝は app-pay.js のように別ファイルで、ext に画面と計算を登録する
@@ -77,13 +79,13 @@
     const months = [...new Set(R.tx.map(t => (t.date || '').slice(0, 7)).filter(Boolean))].sort();
     $('#month').innerHTML = `<option value="all">全期間</option>` + months.map(m => `<option value="${m}" ${m === month ? 'selected' : ''}>${m.replace('-', '年')}月</option>`).join('');
     $('#who').innerHTML = S.settings.users.map(u => `<option ${u === S.settings.user ? 'selected' : ''}>${esc(u)}</option>`).join('');
-    const n = R.whatIs.length, np = A.ext.count ? A.ext.count() : 0;
+    const n = R.whatIs.length, np = A.ext.count && payOn() ? A.ext.count() : 0;
     document.querySelector('header h1').textContent = S.settings.appName || '経理まとめ'; document.title = S.settings.appName || '経理まとめ';
     // 期間は「まとめ」「一覧」だけ、操作している人は「その他」「設定」だけに出す（関係ない画面に部品を出さない）
     $('#month').style.display = ['home', 'list'].includes(view) && !staff() ? '' : 'none'; $('#who').style.display = ['more', 'settings'].includes(view) ? '' : 'none';
     const tabs = staff() ? [['home', '⌂', 'ホーム'], ['shoot', '◉', '撮る'], ['whatis', '?', '確認'], ['more', '⋯', 'その他']]
-      : [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', '確認'], ['list', '≡', '一覧'], ...(A.ext.tab ? [A.ext.tab] : []), ['more', '⋯', 'その他']];
-    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n + (staff() ? 0 : np) ? `<span class="badge">${n + (staff() ? 0 : np)}</span>` : ''}</button>`).join('');
+      : [['home', '⌂', 'まとめ'], ['shoot', '◉', '撮る'], ['whatis', '?', '確認'], ['list', '≡', '一覧'], ...(A.ext.tab && payOn() ? [A.ext.tab] : []), ['more', '⋯', 'その他']];
+    $('#nav').innerHTML = tabs.map(([k, i, l]) => `<button data-v="${k}" class="${view === k || (k === 'more' && ['import', 'settings', 'trash', 'stores', 'historyall', 'recon', 'chat'].includes(view)) ? 'on' : ''}"><b>${i}</b>${l}${k === 'whatis' && n + (staff() ? 0 : np) ? `<span class="badge">${n + (staff() ? 0 : np)}</span>` : ''}</button>`).join('');
   }
   const inMonth = t => month === 'all' || (t.date || '').startsWith(month);
 
@@ -92,7 +94,11 @@
   function setupCard(empty) {
     const P0 = S.pay || {}, ps = P0.settings || {};
     const named = (ps.entities || []).some(e => (e.words || []).some(w => w && w !== e.name));
-    const steps = [
+    const steps = !payOn() ? [
+      { done: S.cardRows.length > 0, t: '① カードの明細（CSV）を入れる', d: '毎月の締めのあと、カード会社のサイトから落としたCSVをそのまま入れます。金額はここで決まります。', go: 'import', b: '取り込む' },
+      { done: (S.platform || []).length > 0, t: '② ネットの注文履歴を入れる', d: 'Amazon・楽天・Yahoo などの注文履歴（スプレッドシートを CSV で保存したもの）。カードの1行が、どの注文のどの商品かを結びます。', go: 'import', b: '取り込む' },
+      { done: S.receipts.length > 0, t: '③ その場で払ったものは、レシートを撮る', d: '現金やお店でのカード払いは、その場でレシートの写真と「何に使ったか」の一言を入れます。', go: 'shoot', b: '撮る' }
+    ] : [
       { done: named, t: '自社の名前を入れる', d: '自社の名前の書き方（例：(同)○○、○○山荘）。請求書の宛先や、自社口座どうしの移動を見分けます。', go: 'pay', tab: 'pset', b: '設定を開く' },
       { done: S.cardRows.length > 0 && (P0.bankRows || []).length > 0, t: '明細を取り込む（カード・銀行）', d: `カード ${S.cardRows.length ? '✓' : '未'}・銀行 ${(P0.bankRows || []).length ? '✓' : '未'}。各社のサイトから落としたCSVを、そのまま入れます。`, go: S.cardRows.length ? 'pay' : 'import', tab: 'bank', b: '取り込む' },
       { done: (ps.vendors || []).length > 0 && (P0.employees || []).length > 0, t: '一覧を入れる（取引先・従業員）', d: `取引先 ${(ps.vendors || []).length ? '✓' : '未'}・従業員 ${(P0.employees || []).length ? '✓' : '未'}。会計ソフトや給与ソフトから書き出したCSVで大丈夫です。`, go: 'pay', tab: (ps.vendors || []).length ? 'payroll' : 'pset', b: '入れる' }];
@@ -121,7 +127,7 @@
     const lack = {}; tx.forEach(t => (t.flags || []).forEach(f => lack[f] = (lack[f] || 0) + 1));
     return `${setupCard(false)}${cov.some(c => c.old) ? `<div class="card" style="border-left:4px solid #d97706"><b>明細が古いカードがあります</b>${cov.filter(c => c.old).map(c => `<div class="muted">${esc(c.name)}：最新の明細 ${esc(c.last || 'なし')}（${S.settings.staleDays || 40}日より前）</div>`).join('')}<button class="btn sm" data-go="import">明細を取り込む</button></div>` : ''}
     <div class="tiles">
-      ${(() => { const all = wi + (A.ext.count ? A.ext.count() : 0); return `<div class="tile ${all ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${all}</div><div class="l">確認すること（人が答える）</div></div>`; })()}
+      ${(() => { const all = wi + (A.ext.count && payOn() ? A.ext.count() : 0); return `<div class="tile ${all ? 'warn' : 'ok'}" data-go="whatis"><div class="n">${all}</div><div class="l">確認すること（人が答える）</div></div>`; })()}
       <div class="tile" data-go="list" data-f="wait"><div class="n">${wait}</div><div class="l">確定前（自動で結んだもの）</div></div>
       <div class="tile ok" data-go="list" data-f="conf"><div class="n">${conf}</div><div class="l">確定</div></div>
       <div class="tile"><div class="n">${tx.length}</div><div class="l">取引 合計 ${yen(total)}</div></div></div>
@@ -129,7 +135,7 @@
     ${(lack['内容なし'] || 0) >= 10 ? `<div class="card"><b>内容が空の明細が ${lack['内容なし']} 件あります</b><p class="muted">溜まった分は、お店ごとにまとめて答えると早く終わります。</p><button class="btn sm pri" data-go="stores">お店ごとにまとめて答える</button></div>` : ''}
     ${Object.keys(lack).length ? `<div class="card"><b>そろっていないもの（内容・金額・証拠）</b><div class="chips">${Object.entries(lack).map(([k, v]) => `<button class="chip" data-go="list" data-f="lack:${esc(k)}">${esc(k)} ${v}</button>`).join('')}</div></div>` : ''}
     <div class="card"><b>事業ごとの金額</b><table>${Object.entries(biz).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${yen(v)}</td></tr>`).join('')}</table></div>
-    <div class="row"><button class="btn pri" data-go="whatis">確認することに答える</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
+    <div class="row"><button class="btn pri" data-go="whatis">確認することに答える</button><button class="btn" data-go="recon">照合の内訳（どこが合っているか）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button></div>`;
   }
 
   /* ---------- 撮る ---------- */
@@ -176,7 +182,7 @@
   const nearish = (amount, date) => C.nearCandidates(S.cardRows, amount, date, new Set([...R.links.values()].map(v => v.row))).slice(0, 3);
   // 確認：レシート・カードの質問と、払う（請求書・銀行明細・給与・税金）の質問を1か所に
   function vWhatIs() {
-    const G = [['card', 'レシート・カード', R.whatIs.length], ...(A.ext.groups && !staff() ? A.ext.groups() : [])];
+    const G = [['card', 'レシート・カード', R.whatIs.length], ...(A.ext.groups && !staff() && payOn() ? A.ext.groups() : [])];
     const total = G.reduce((a, g) => a + g[2], 0);
     if (!total) return `<h2>確認すること</h2><div class="done card"><b>✓</b>確認することはありません<p class="muted">レシートを撮るか、明細・請求書を入れると、迷ったものだけここに出ます。</p></div>`;
     if (!qg || !G.find(g => g[0] === qg && g[2])) qg = (G.find(g => g[2]) || G[0])[0];
@@ -329,7 +335,7 @@
   /* ---------- その他：取り込み・設定・ゴミ箱 ---------- */
   function vMore() {
     if (staff()) return `<h2>その他</h2><div class="opts"><button class="btn" data-go="chat">秘書チャット（送ったものの記録・試す）${(() => { const n = ((S.chat && S.chat.human) || []).filter(h => !h.done).length; return n ? `：見るもの ${n}件` : ""; })()}</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button></div><p class="muted" style="margin-top:16px">いま「${esc(S.settings.user)}」（スタッフ）で使っています。上で人を切り替えられます。</p>`;
-    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="chat">秘書チャット（送ったものの記録・試す）${(() => { const n = ((S.chat && S.chat.human) || []).filter(h => !h.done).length; return n ? `：見るもの ${n}件` : ""; })()}</button>${A.ext.tab ? '<button class="btn" data-go="pay" data-ptab="pset">払うの設定（自社の名前・取引先・給与の決まり）</button>' : ''}<button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="stores">お店ごとにまとめて答える（溜まった分）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
+    return `<h2>その他</h2><div class="opts"><button class="btn" data-go="chat">秘書チャット（送ったものの記録・試す）${(() => { const n = ((S.chat && S.chat.human) || []).filter(h => !h.done).length; return n ? `：見るもの ${n}件` : ""; })()}</button>${A.ext.tab && payOn() ? '<button class="btn" data-go="pay" data-ptab="pset">払うの設定（自社の名前・取引先・給与の決まり）</button>' : ''}<button class="btn" data-go="import">明細を取り込む（カード・Amazon など）</button><button class="btn" data-go="recon">照合の内訳（どこが合っているか）</button><button class="btn" data-go="stores">お店ごとにまとめて答える（溜まった分）</button><button class="btn" data-go="settings">設定（事業・区分・按分・ルール・カード）</button><button class="btn" data-go="trash">ゴミ箱（${S.trash.length}）</button><button class="btn" data-export>書き出し（会計ソフト・CSV）</button><button class="btn" data-go="historyall">変更の記録（すべて）</button></div>
       <p class="muted" style="margin-top:16px">保存先：${esc(Store.name)}</p>`;
   }
   function vImport() {
@@ -376,6 +382,7 @@
     const lines = (k, l) => `<label class="f"><span>${l}（1行に1つ）</span><textarea data-set="${k}" style="min-height:90px">${esc(s[k].join('\n'))}</textarea></label>`;
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
       <div class="card"><label class="f"><span>アプリの名前（画面の上に出ます。短いほど見やすい）</span><input data-str="appName" value="${esc(s.appName || '')}" placeholder="経理まとめ"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-bool="usePay" ${s.usePay ? 'checked' : ''} style="width:24px;height:24px"> 「払う」（請求書の支払い・給与・税金）も使う</label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-bool="hideSetup" ${s.hideSetup ? 'checked' : ''} style="width:24px;height:24px"> 「はじめにやること」の案内を隠す</label></div>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}
       <b>使う人の役割</b><p class="muted">スタッフは「撮る」と「確認（レシート・カード）」だけが見えます。経理は全部見えます。</p>
@@ -467,7 +474,7 @@
 
   /* ---------- 枝の画面に渡す道具 ---------- */
   Object.defineProperty(A, 'S', { get: () => S }); Object.defineProperty(A, 'X', { get: () => X }); Object.defineProperty(A, 'R', { get: () => R });
-  Object.assign(A, { esc, yen, Store, commit, render: () => render(), recompute: () => recompute(), go: v => { view = v; render(); }, log, uid, now, toast, ask,
+  Object.assign(A, { month: () => month, esc, yen, Store, commit, render: () => render(), recompute: () => recompute(), go: v => { view = v; render(); }, log, uid, now, toast, ask,
     trashItem: (kind, data) => { S.trash.push({ kind, ts: now(), user: S.settings.user, label: `${kind === 'invoice' ? '請求書' : kind} ${data.file || data.id}`, data }); log(data.id, 'ゴミ箱へ', '', ''); },
     download: (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); },
     fileToDataUrl: f => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = ng; r.readAsDataURL(f); }) });

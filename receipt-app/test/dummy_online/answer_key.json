@@ -1,0 +1,833 @@
+{
+ "statement_rule": "締め日=月末。2026-11 = 11/01-11/30の利用日、2026-12 = 12/01-12/31。月は利用日で決める",
+ "card_line_numbering": "ファイル名#N。Nはヘッダー行を除いたデータ行の1始まりの番号",
+ "yahoo_order_ids": "Yahooの履歴には注文番号がないので Y1..Y4 = 同じ日付+ストアの行のまとまり（ファイルの上から順）",
+ "amount_rule": "card amount = 対象商品の小計 + 送料(最初の発送のみ) - ポイント - ギフト券 - クーポン。返品はマイナス",
+ "lines": [
+  {
+   "card_line": "card_A.csv#2",
+   "date": "2026/11/02",
+   "payee": "AMAZON.CO.JP",
+   "amount": 3480,
+   "platform": "amazon",
+   "orders": [
+    "249-0918273-4410661"
+   ],
+   "items": [
+    "パナソニック エネループ 単3形 8本パック"
+   ],
+   "note": "10/29注文・11/02発送で今月請求（前月注文）",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#3",
+   "date": "2026/11/04",
+   "payee": "ﾗｸﾃﾝ ｱｳﾄﾄﾞｱｾﾝﾓﾝﾃﾝﾔﾏﾉ",
+   "amount": 18700,
+   "platform": "rakuten",
+   "orders": [
+    "281234-20261103-0012345678"
+   ],
+   "items": [
+    "ノースフェイス レインテックス ジャケット L",
+    "ノースフェイス レインテックス パンツ L"
+   ],
+   "note": "楽天は注文単位で1回請求。注文日の翌日",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#4",
+   "date": "2026/11/04",
+   "payee": "AMAZON.CO.JP",
+   "amount": 15800,
+   "platform": "amazon",
+   "orders": [
+    "250-1183746-2209437"
+   ],
+   "items": [
+    "モンベル ダウンハガー800 #3 寝袋"
+   ],
+   "note": "後日返品（12/08に返金）",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#6",
+   "date": "2026/11/05",
+   "payee": "AMAZON.CO.JP",
+   "amount": 12800,
+   "platform": "amazon",
+   "orders": [
+    "250-3349127-8812305"
+   ],
+   "items": [
+    "エーデルリッド スタティックロープ 10.5mm 50m"
+   ],
+   "note": "3分割発送の1回目",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#9",
+   "date": "2026/11/08",
+   "payee": "YAHOO!ｼｮｯﾋﾟﾝｸﾞ",
+   "amount": 14980,
+   "platform": "yahoo",
+   "orders": [
+    "Y1"
+   ],
+   "items": [
+    "マキタ 充電式ドライバドリル 18V 本体のみ"
+   ],
+   "note": "Yahoo履歴に注文番号なし。日付+ストア+金額で特定",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#10",
+   "date": "2026/11/09",
+   "payee": "ｱﾏｿﾞﾝ",
+   "amount": 9960,
+   "platform": "amazon",
+   "orders": [
+    "250-3349127-8812305"
+   ],
+   "items": [
+    "ペツル ヘッドランプ アクティック コア"
+   ],
+   "note": "3分割発送の2回目。数量2を1回で請求 4,980x2",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#12",
+   "date": "2026/11/10",
+   "payee": "AMAZON.CO.JP",
+   "amount": 1978,
+   "platform": "amazon",
+   "orders": [
+    "250-5520981-1137740"
+   ],
+   "items": [
+    "パナソニック アルカリ乾電池 単4 20本",
+    "結束バンド 300mm 100本入 耐候性"
+   ],
+   "note": "2商品が同梱され1行で請求",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#13",
+   "date": "2026/11/11",
+   "payee": "楽天市場",
+   "amount": 6170,
+   "platform": "rakuten",
+   "orders": [
+    "203344-20261110-0098765432"
+   ],
+   "items": [
+    "業務用 保温ポット 5L"
+   ],
+   "note": "商品6,600+送料770-楽天ポイント1,200",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#16",
+   "date": "2026/11/13",
+   "payee": "AMAZON MKTPLACE",
+   "amount": 6100,
+   "platform": "amazon",
+   "orders": [
+    "250-7712093-6650218"
+   ],
+   "items": [
+    "山小屋用 ステンレス寸胴鍋 30L"
+   ],
+   "note": "マケプレ。商品5,500+送料600(送料は1回目の発送にだけ付く)",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#19",
+   "date": "2026/11/15",
+   "payee": "AMAZON.CO.JP",
+   "amount": 3300,
+   "platform": "amazon",
+   "orders": [
+    "250-8830412-0094516"
+   ],
+   "items": [
+    "アイリスオーヤマ LEDランタン 1000lm"
+   ],
+   "note": "同じ注文のランタンスタンドはキャンセル(請求なし)",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#20",
+   "date": "2026/11/16",
+   "payee": "AMAZON DOWNLOADS",
+   "amount": 1320,
+   "platform": "amazon",
+   "orders": [
+    "D01-4471820-3398215"
+   ],
+   "items": [
+    "[Kindle版] 山岳救助ハンドブック 改訂第3版"
+   ],
+   "note": "Kindle。注文番号がD01-で始まる",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#22",
+   "date": "2026/11/18",
+   "payee": "AMZN Mktp JP",
+   "amount": 2200,
+   "platform": "amazon",
+   "orders": [
+    "250-7712093-6650218"
+   ],
+   "items": [
+    "業務用 鍋蓋 30cm"
+   ],
+   "note": "同じマケプレ注文の2回目。送料なし。請求名が1回目と違う",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#25",
+   "date": "2026/11/20",
+   "payee": "ﾗｸﾃﾝ ﾌﾞﾝｸﾞﾉﾓﾘ",
+   "amount": 3938,
+   "platform": "rakuten",
+   "orders": [
+    "377120-20261119-0033221100"
+   ],
+   "items": [
+    "領収書 複写 50組 x10冊 (税抜1,235円)",
+    "レシートロール紙 58mm 20巻 (税抜2,345円)"
+   ],
+   "note": "税抜3,580x1.1=3,938(注文単位で端数処理)。商品行の税込を足すと3,937で1円合わない",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#27",
+   "date": "2026/11/21",
+   "payee": "AMAZON.CO.JP",
+   "amount": 6480,
+   "platform": "amazon",
+   "orders": [
+    "250-1029384-7756120"
+   ],
+   "items": [
+    "ブラックダイヤモンド トレッキングポール 2本組"
+   ],
+   "note": "8,980-ポイント500-ギフト券2,000",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#28",
+   "date": "2026/11/22",
+   "payee": "PAYPAY*ﾔﾏﾄﾞｳｸﾞﾄﾞｯﾄｺﾑ",
+   "amount": 4350,
+   "platform": "yahoo",
+   "orders": [
+    "Y2"
+   ],
+   "items": [
+    "ガイロープ 4mm 20m",
+    "自在金具 10個",
+    "送料"
+   ],
+   "note": "Yahooは PAYPAY*ストア名 で請求されることがある。送料が別行",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#30",
+   "date": "2026/11/24",
+   "payee": "AMAZON PRIME ｶｲﾋ",
+   "amount": 5900,
+   "platform": "amazon",
+   "orders": [],
+   "items": [],
+   "note": "Prime年会費。注文履歴に出てこない",
+   "no_history": true,
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#35",
+   "date": "2026/11/29",
+   "payee": "BASE *ｻﾝｶﾞｸｺｰﾋｰ",
+   "amount": 3240,
+   "platform": "other",
+   "orders": [],
+   "items": [],
+   "note": "小さなネットショップ(BASE)。履歴ファイルなし。本人に確認が必要",
+   "ambiguous": true,
+   "reason": "履歴がないため何を買ったか分からない",
+   "no_history": true
+  },
+  {
+   "card_line": "card_A.csv#38",
+   "date": "2026/12/02",
+   "payee": "ｱﾏｿﾞﾝｼﾞﾔﾊﾟﾝ",
+   "amount": 6270,
+   "platform": "amazon",
+   "orders": [
+    "250-3349127-8812305"
+   ],
+   "items": [
+    "カタダイン BeFree 浄水器 1.0L"
+   ],
+   "note": "11/05注文の3回目発送。翌月(12月)に請求",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#39",
+   "date": "2026/12/02",
+   "payee": "ﾗｸﾃﾝ ｱｳﾄﾄﾞｱｾﾝﾓﾝﾃﾝﾔﾏﾉ",
+   "amount": 10680,
+   "platform": "rakuten",
+   "orders": [
+    "281234-20261129-0012399001"
+   ],
+   "items": [
+    "グレゴリー バックパック 45L"
+   ],
+   "note": "11/29深夜注文→12月請求。9,800+送料880",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#41",
+   "date": "2026/12/03",
+   "payee": "AMAZON DOWNLOADS",
+   "amount": 600,
+   "platform": "amazon",
+   "orders": [
+    "D01-6620193-0042871"
+   ],
+   "items": [
+    "[Kindle版] 小さな会社の経理入門"
+   ],
+   "note": "660-ポイント60",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#42",
+   "date": "2026/12/04",
+   "payee": "YAHOO!ｼｮｯﾋﾟﾝｸﾞ",
+   "amount": 5700,
+   "platform": "yahoo",
+   "orders": [
+    "Y3"
+   ],
+   "items": [
+    "石油ファンヒーター用 給油ポンプ 5本",
+    "PayPayポイント利用"
+   ],
+   "note": "6,000-PayPayポイント300",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#45",
+   "date": "2026/12/07",
+   "payee": "AMAZON.CO.JP",
+   "amount": 2980,
+   "platform": "amazon",
+   "orders": [
+    "250-3391028-5520194",
+    "250-4401927-6632085"
+   ],
+   "items": [
+    "イワタニ カセットガス 3本パック x2",
+    "おたふく手袋 防寒テムレス 10双"
+   ],
+   "note": "同額2,980の注文が2件(12/05,12/06)。どちらの請求かデータからは決められない。合計は一致",
+   "ambiguous": true,
+   "reason": "同じ金額・近い日付の注文が2件。発送日が履歴にない",
+   "candidates": [
+    "250-3391028-5520194",
+    "250-4401927-6632085"
+   ]
+  },
+  {
+   "card_line": "card_A.csv#46",
+   "date": "2026/12/08",
+   "payee": "AMAZON.CO.JP",
+   "amount": 2980,
+   "platform": "amazon",
+   "orders": [
+    "250-3391028-5520194",
+    "250-4401927-6632085"
+   ],
+   "items": [
+    "イワタニ カセットガス 3本パック x2",
+    "おたふく手袋 防寒テムレス 10双"
+   ],
+   "note": "上と同じ。2件で2行なので組で見ると合計は合う",
+   "ambiguous": true,
+   "reason": "同じ金額・近い日付の注文が2件",
+   "candidates": [
+    "250-3391028-5520194",
+    "250-4401927-6632085"
+   ]
+  },
+  {
+   "card_line": "card_A.csv#47",
+   "date": "2026/12/08",
+   "payee": "AMAZON.CO.JP",
+   "amount": -15800,
+   "platform": "amazon",
+   "orders": [
+    "250-1183746-2209437"
+   ],
+   "items": [
+    "モンベル ダウンハガー800 #3 寝袋"
+   ],
+   "note": "返品の返金(11/04請求分の取消)。マイナス行",
+   "refund": true,
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#48",
+   "date": "2026/12/09",
+   "payee": "楽天市場",
+   "amount": 4000,
+   "platform": "rakuten",
+   "orders": [
+    "410098-20261208-0077001122"
+   ],
+   "items": [
+    "ほっけ開き 業務用 10枚"
+   ],
+   "note": "4,500-クーポン500",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#52",
+   "date": "2026/12/12",
+   "payee": "AMAZON.CO.JP",
+   "amount": 1580,
+   "platform": "amazon",
+   "orders": [
+    "250-6627384-8852017"
+   ],
+   "items": [
+    "ショーワグローブ 防寒ゴム手袋 L"
+   ],
+   "note": "数量2を1個ずつ別発送(1個目)",
+   "units": 1,
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#55",
+   "date": "2026/12/14",
+   "payee": "AMAZON.CO.JP",
+   "amount": 1580,
+   "platform": "amazon",
+   "orders": [
+    "250-6627384-8852017"
+   ],
+   "items": [
+    "ショーワグローブ 防寒ゴム手袋 L"
+   ],
+   "note": "数量2の2個目",
+   "units": 1,
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#57",
+   "date": "2026/12/16",
+   "payee": "PAYPAY*ｺｳｸﾞﾉﾐﾂﾜ",
+   "amount": 2980,
+   "platform": "yahoo",
+   "orders": [
+    "Y4"
+   ],
+   "items": [
+    "ワークライト LED 充電式"
+   ],
+   "note": "Amazonの2,980と同額だが請求名でYahooと分かる(おとり)",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#60",
+   "date": "2026/12/19",
+   "payee": "ﾗｸﾃﾝ ｱｳﾄﾄﾞｱｾﾝﾓﾝﾃﾝﾔﾏﾉ",
+   "amount": 3300,
+   "platform": "rakuten",
+   "orders": [
+    "281234-20261218-0012411223"
+   ],
+   "items": [
+    "チェーンスパイク"
+   ],
+   "note": "同じカートで2店舗→注文番号が2つ、請求も2行",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_A.csv#61",
+   "date": "2026/12/20",
+   "payee": "ﾗｸﾃﾝ ｻﾞﾂｶﾉｺﾓﾚﾋﾞ",
+   "amount": 1980,
+   "platform": "rakuten",
+   "orders": [
+    "455010-20261218-0055660011"
+   ],
+   "items": [
+    "手ぬぐい 山柄 5枚"
+   ],
+   "note": "同じカートの2店舗目",
+   "ambiguous": false
+  },
+  {
+   "card_line": "card_B.csv#1",
+   "date": "2026/11/19",
+   "payee": "AMAZON.CO.JP",
+   "amount": 7700,
+   "platform": "amazon",
+   "orders": [
+    "250-9902231-4471109"
+   ],
+   "items": [
+    "ブラザー ラベルライター P-touch"
+   ],
+   "note": "履歴の支払い方法が****3302(カードB)",
+   "ambiguous": false
+  }
+ ],
+ "offline_card_lines": [
+  {
+   "card_line": "card_A.csv#1",
+   "payee": "ENEOS ﾏﾂﾓﾄSS",
+   "amount": 6820
+  },
+  {
+   "card_line": "card_A.csv#5",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｱﾂﾞﾐﾉﾃﾝ",
+   "amount": 8745
+  },
+  {
+   "card_line": "card_A.csv#7",
+   "payee": "ETC ﾁﾕｳｵｳｼﾞﾄﾞｳｼﾔﾄﾞｳ",
+   "amount": 2380
+  },
+  {
+   "card_line": "card_A.csv#8",
+   "payee": "ｶﾞｽﾄ ﾏﾂﾓﾄｲﾝﾀｰﾃﾝ",
+   "amount": 3410
+  },
+  {
+   "card_line": "card_A.csv#11",
+   "payee": "ENEOS ﾏﾂﾓﾄSS",
+   "amount": 7150
+  },
+  {
+   "card_line": "card_A.csv#14",
+   "payee": "NTTﾄﾞｺﾓ ﾃﾞﾝﾜﾘﾖｳｷﾝ",
+   "amount": 9878
+  },
+  {
+   "card_line": "card_A.csv#15",
+   "payee": "ﾗｸﾃﾝﾍﾟｲ ﾔﾏﾉﾁﾔﾔ",
+   "amount": 1200
+  },
+  {
+   "card_line": "card_A.csv#17",
+   "payee": "ﾓﾝﾍﾞﾙ ﾏﾂﾓﾄﾃﾝ",
+   "amount": 12100
+  },
+  {
+   "card_line": "card_A.csv#18",
+   "payee": "ｾﾌﾞﾝｲﾚﾌﾞﾝ ｱﾂﾞﾐﾉﾎﾀｶ",
+   "amount": 864
+  },
+  {
+   "card_line": "card_A.csv#21",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｱﾂﾞﾐﾉﾃﾝ",
+   "amount": 3278
+  },
+  {
+   "card_line": "card_A.csv#23",
+   "payee": "ｲｻﾞｶﾔ ﾀﾞｲﾓﾝｼﾞ",
+   "amount": 15400
+  },
+  {
+   "card_line": "card_A.csv#24",
+   "payee": "ENEOS ﾎﾀｶSS",
+   "amount": 5940
+  },
+  {
+   "card_line": "card_A.csv#26",
+   "payee": "GOOGLE*WORKSPACE",
+   "amount": 2040
+  },
+  {
+   "card_line": "card_A.csv#29",
+   "payee": "ETC ﾅｶﾞﾉｼﾞﾄﾞｳｼﾔﾄﾞｳ",
+   "amount": 1650
+  },
+  {
+   "card_line": "card_A.csv#31",
+   "payee": "ﾔﾏﾄｳﾝﾕ ｾｲｷﾕｳ",
+   "amount": 4620
+  },
+  {
+   "card_line": "card_A.csv#32",
+   "payee": "ﾄﾞﾄｰﾙｺｰﾋｰ ﾏﾂﾓﾄｴｷ",
+   "amount": 1320
+  },
+  {
+   "card_line": "card_A.csv#33",
+   "payee": "ENEOS ﾏﾂﾓﾄSS",
+   "amount": 6380
+  },
+  {
+   "card_line": "card_A.csv#34",
+   "payee": "ｶｲｾﾝ ﾏﾙﾔﾏ",
+   "amount": 8800
+  },
+  {
+   "card_line": "card_A.csv#36",
+   "payee": "ｱｽｸﾙ ﾏﾂﾓﾄﾃﾝ",
+   "amount": 2156
+  },
+  {
+   "card_line": "card_A.csv#37",
+   "payee": "ENEOS ﾎﾀｶSS",
+   "amount": 7590
+  },
+  {
+   "card_line": "card_A.csv#40",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｱﾂﾞﾐﾉﾃﾝ",
+   "amount": 12980
+  },
+  {
+   "card_line": "card_A.csv#43",
+   "payee": "ETC ﾁﾕｳｵｳｼﾞﾄﾞｳｼﾔﾄﾞｳ",
+   "amount": 2380
+  },
+  {
+   "card_line": "card_A.csv#44",
+   "payee": "ﾏﾂﾓﾄ ﾔｷﾆｸ ｷﾞﾕｳｶｸ",
+   "amount": 22000
+  },
+  {
+   "card_line": "card_A.csv#49",
+   "payee": "NTTﾄﾞｺﾓ ﾃﾞﾝﾜﾘﾖｳｷﾝ",
+   "amount": 9878
+  },
+  {
+   "card_line": "card_A.csv#50",
+   "payee": "ﾊﾟｰｸ24 ﾏﾂﾓﾄｴｷﾏｴ",
+   "amount": 600
+  },
+  {
+   "card_line": "card_A.csv#51",
+   "payee": "ENEOS ﾏﾂﾓﾄSS",
+   "amount": 6930
+  },
+  {
+   "card_line": "card_A.csv#53",
+   "payee": "PAYPAY*ｾﾌﾞﾝｲﾚﾌﾞﾝ",
+   "amount": 648
+  },
+  {
+   "card_line": "card_A.csv#54",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｱﾂﾞﾐﾉﾃﾝ",
+   "amount": 4378
+  },
+  {
+   "card_line": "card_A.csv#56",
+   "payee": "ｲｻﾞｶﾔ ﾀﾞｲﾓﾝｼﾞ",
+   "amount": 18700
+  },
+  {
+   "card_line": "card_A.csv#58",
+   "payee": "ETC ﾅｶﾞﾉｼﾞﾄﾞｳｼﾔﾄﾞｳ",
+   "amount": 1650
+  },
+  {
+   "card_line": "card_A.csv#59",
+   "payee": "ENEOS ﾎﾀｶSS",
+   "amount": 6600
+  },
+  {
+   "card_line": "card_A.csv#62",
+   "payee": "GOOGLE*WORKSPACE",
+   "amount": 2040
+  },
+  {
+   "card_line": "card_A.csv#63",
+   "payee": "ﾔﾏﾄｳﾝﾕ ｾｲｷﾕｳ",
+   "amount": 3960
+  },
+  {
+   "card_line": "card_A.csv#64",
+   "payee": "ﾓﾝﾍﾞﾙ ﾏﾂﾓﾄﾃﾝ",
+   "amount": 5500
+  },
+  {
+   "card_line": "card_A.csv#65",
+   "payee": "ｹｰｷﾉﾐｾ ｱﾙﾌﾟｽ",
+   "amount": 4320
+  },
+  {
+   "card_line": "card_A.csv#66",
+   "payee": "ENEOS ﾏﾂﾓﾄSS",
+   "amount": 7260
+  },
+  {
+   "card_line": "card_A.csv#67",
+   "payee": "ｶﾞｽﾄ ﾏﾂﾓﾄｲﾝﾀｰﾃﾝ",
+   "amount": 2970
+  },
+  {
+   "card_line": "card_A.csv#68",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｱﾂﾞﾐﾉﾃﾝ",
+   "amount": 1958
+  },
+  {
+   "card_line": "card_B.csv#2",
+   "payee": "ENEOS ﾐﾅﾐｱﾙﾌﾟｽSS",
+   "amount": 5280
+  },
+  {
+   "card_line": "card_B.csv#3",
+   "payee": "ｺﾒﾘ ﾎｰﾑｾﾝﾀｰ ｲﾅﾃﾝ",
+   "amount": 6490
+  },
+  {
+   "card_line": "card_B.csv#4",
+   "payee": "ｼﾖｸﾄﾞｳ ｺﾏｸｻ",
+   "amount": 2400
+  }
+ ],
+ "decoys_offline_that_look_online": [
+  "ﾗｸﾃﾝﾍﾟｲ ﾔﾏﾉﾁﾔﾔ (店頭の楽天ペイ)",
+  "PAYPAY*ｾﾌﾞﾝｲﾚﾌﾞﾝ (店頭のPayPay)",
+  "GOOGLE*WORKSPACE (ネットだが購入履歴の対象外)"
+ ],
+ "never_charged_on_these_cards": [
+  {
+   "platform": "amazon",
+   "order": "250-8830412-0094516",
+   "item": "コールマン ランタンスタンド",
+   "amount": 2680,
+   "reason": "cancelled"
+  },
+  {
+   "platform": "amazon",
+   "order": "250-2238475-1190032",
+   "item": "ニトリル手袋 Mサイズ 100枚",
+   "amount": 4400,
+   "reason": "other_card (Visa ****1234)"
+  },
+  {
+   "platform": "amazon",
+   "order": "250-5519203-7741960",
+   "item": "A4 コピー用紙 500枚x5冊",
+   "amount": 1650,
+   "reason": "コンビニ払い"
+  },
+  {
+   "platform": "amazon",
+   "order": "250-7738495-9963128",
+   "item": "スノーピーク チタンシングルマグ 450",
+   "amount": 3960,
+   "reason": "not_yet_shipped (12/28注文・未発送、来月以降の請求)"
+  },
+  {
+   "platform": "rakuten",
+   "order": "203344-20261212-0098800011",
+   "item": "業務用 まな板 抗菌 大",
+   "amount": 5280,
+   "reason": "代金引換"
+  },
+  {
+   "platform": "rakuten",
+   "order": "377120-20261214-0033299887",
+   "item": "ホワイトボード 900x600",
+   "amount": 2750,
+   "reason": "cancelled (注文ごとキャンセル)"
+  }
+ ],
+ "totals": {
+  "2026-11": {
+   "amazon": {
+    "card_sum": 77018,
+    "matched_sum": 71118,
+    "lines": 12
+   },
+   "rakuten": {
+    "card_sum": 28808,
+    "matched_sum": 28808,
+    "lines": 3
+   },
+   "yahoo": {
+    "card_sum": 19330,
+    "matched_sum": 19330,
+    "lines": 2
+   },
+   "other": {
+    "card_sum": 3240,
+    "matched_sum": 0,
+    "lines": 1
+   }
+  },
+  "2026-12": {
+   "amazon": {
+    "card_sum": 190,
+    "matched_sum": 190,
+    "lines": 7
+   },
+   "rakuten": {
+    "card_sum": 19960,
+    "matched_sum": 19960,
+    "lines": 4
+   },
+   "yahoo": {
+    "card_sum": 8680,
+    "matched_sum": 8680,
+    "lines": 2
+   }
+  }
+ },
+ "totals_note": "card_sum=その月・その販売先のカード行合計(A+B)。matched_sum=履歴の商品+送料-ポイント等で説明できる額。差=履歴がない行(Prime会費, BASE)。返品のマイナスは返金月に入る",
+ "totals_by_card": {
+  "card_A.csv": {
+   "2026-11": {
+    "amazon": {
+     "card_sum": 69318,
+     "lines": 11
+    },
+    "rakuten": {
+     "card_sum": 28808,
+     "lines": 3
+    },
+    "yahoo": {
+     "card_sum": 19330,
+     "lines": 2
+    },
+    "other": {
+     "card_sum": 3240,
+     "lines": 1
+    }
+   },
+   "2026-12": {
+    "amazon": {
+     "card_sum": 190,
+     "lines": 7
+    },
+    "rakuten": {
+     "card_sum": 19960,
+     "lines": 4
+    },
+    "yahoo": {
+     "card_sum": 8680,
+     "lines": 2
+    }
+   }
+  },
+  "card_B.csv": {
+   "2026-11": {
+    "amazon": {
+     "card_sum": 7700,
+     "lines": 1
+    }
+   }
+  }
+ }
+}
