@@ -97,6 +97,7 @@
     const steps = !payOn() ? [
       { done: S.cardRows.length > 0, t: '① カードの明細（CSV）を入れる', d: '毎月の締めのあと、カード会社のサイトから落としたCSVをそのまま入れます。金額はここで決まります。', go: 'import', b: '取り込む' },
       { done: (S.platform || []).length > 0, t: '② ネットの注文履歴を入れる', d: 'Amazon・楽天・Yahoo などの注文履歴（スプレッドシートを CSV で保存したもの）。カードの1行が、どの注文のどの商品かを結びます。', go: 'import', b: '取り込む' },
+      ...((S.platform || []).length && R && (R.unset || []).length ? [{ done: false, t: '②-2 履歴のカードを決める', d: `どのカードで払ったか決まっていない注文が ${R.unset.length}件あります。カードの下4桁ごとに「会社のカード／個人のカード」を一度だけ選びます。`, go: 'recon', b: '選ぶ' }] : []),
       { done: S.receipts.length > 0, t: '③ その場で払ったものは、レシートを撮る', d: '現金やお店でのカード払いは、その場でレシートの写真と「何に使ったか」の一言を入れます。', go: 'shoot', b: '撮る' }
     ] : [
       { done: named, t: '自社の名前を入れる', d: '自社の名前の書き方（例：(同)○○、○○山荘）。請求書の宛先や、自社口座どうしの移動を見分けます。', go: 'pay', tab: 'pset', b: '設定を開く' },
@@ -382,6 +383,7 @@
     const lines = (k, l) => `<label class="f"><span>${l}（1行に1つ）</span><textarea data-set="${k}" style="min-height:90px">${esc(s[k].join('\n'))}</textarea></label>`;
     return `<h2>設定</h2><p class="muted">判断の決まりはプログラムに書き込んでいません。ここで決めた内容だけが使われます。</p>
       <div class="card"><label class="f"><span>アプリの名前（画面の上に出ます。短いほど見やすい）</span><input data-str="appName" value="${esc(s.appName || '')}" placeholder="経理まとめ"></label>
+      <label class="f"><span>会社のカードの下4桁（ネットの購入履歴から、会社のカードで払った注文だけを使います。複数あるときは「,」で区切る）</span><input type="text" inputmode="numeric" data-str="companyCards" value="${esc(s.companyCards || '')}" placeholder="例：8801, 3307"></label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-bool="usePay" ${s.usePay ? 'checked' : ''} style="width:24px;height:24px"> 「払う」（請求書の支払い・給与・税金）も使う</label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-bool="hideSetup" ${s.hideSetup ? 'checked' : ''} style="width:24px;height:24px"> 「はじめにやること」の案内を隠す</label></div>
       <div class="card">${lines('businesses', '事業')}${lines('categories', '区分')}${lines('users', '使う人')}

@@ -17,6 +17,25 @@
   const tbl = (head, rows) => `<table class="recon"><tr><th>${head}</th><th class="r">件数</th><th class="r">金額</th><th></th></tr>${rows.join('')}</table>`;
   const ok = (a, b) => a === b ? '<b style="color:var(--ok-ink)" title="合っています">✓</b>' : `<b style="color:var(--warn-ink)">✗ 差 ${yen(a - b)}</b>`;
 
+  const prevClick = A.ext.click;
+  A.ext.click = async (t, ds) => {
+    if (ds.platbiz) {
+      const [id, b] = ds.platbiz.split('|'); const s = S();
+      s.decisions.push({ type: 'platbiz', platform: id, biz: b === '1', ts: A.now(), user: s.settings.user });
+      A.log(id, b === '1' ? '会社の買い物にした' : '個人の買い物にした', '', '');
+      await A.commit(b === '1' ? '会社の買い物にしました' : '個人の買い物にしました（消してはいません）'); return true;
+    }
+    return prevClick ? prevClick(t, ds) : false;
+  };
+
+  const prevChange = A.ext.change;
+  A.ext.change = async e => {
+    const t = e.target.dataset && e.target.dataset.tailmap;
+    if (t) { const s = S(); s.settings.tailMap = { ...(s.settings.tailMap || {}) }; if (e.target.value && e.target.value !== '__biz') s.settings.tailMap[t] = e.target.value; else delete s.settings.tailMap[t];
+      A.log('設定', 'カードの下4桁', t, e.target.value || '未設定'); await A.commit('カードを設定しました'); return true; }
+    return prevChange ? prevChange(e) : false;
+  };
+
   A.ext.views.recon = () => {
     const s = S(), R = A.R; if (!R) return '';
     const month = A.month ? A.month() : '';
@@ -43,6 +62,19 @@
     ];
     const sites = [...new Set(cardTx.map(site).filter(Boolean))];
     const om = R.online || { left: [] };
+    // ネットの購入履歴：会社のカードの下4桁で分けた結果（分け間違いはボタンで直す）
+    const pers = R.personal || [], comp = R.companyOrders || [];
+    const ord = (p, btn) => `<div class="muted" style="display:flex;gap:8px;align-items:center;justify-content:space-between"><span>${esc((p.date || '').slice(5))} ${esc(p.platform)} ${esc((p.items || []).join(' / ').slice(0, 40))} ${yen(p.total)} <span title="支払い方法">${esc(p.pay || '')}</span></span>${btn}</div>`;
+    // 履歴に出てくるカードの下4桁ごとに「どのカードか」を一度だけ決める
+    const tailsSeen = new Map(); (s.platform || []).forEach(p => { const t = C.cardTail(p.pay); if (!t) return; const v = tailsSeen.get(t) || { n: 0, sum: 0, label: p.pay }; v.n++; v.sum += p.total || 0; tailsSeen.set(t, v); });
+    const tm = s.settings.tailMap || {}, unset = R.unset || [];
+    const tailTbl = tailsSeen.size ? `<table class="recon"><tr><th>履歴に出てくるカード</th><th class="r">注文</th><th>どのカード？</th></tr>${[...tailsSeen].map(([t, v]) => { const cur = tm[t] || (C.tails(s.settings.companyCards).includes(t) ? '__biz' : ''); return `<tr class="${cur ? '' : 'warnrow'}"><td>下4桁 ${esc(t)}<br><span class="muted">${esc(v.label)}</span></td><td class="r">${v.n}件<br>${yen(v.sum)}</td><td><select data-tailmap="${esc(t)}"><option value="">未設定</option>${(s.settings.cards || []).map(c => `<option value="${esc(c.name)}" ${cur === c.name ? 'selected' : ''}>会社：${esc(c.name)}</option>`).join('')}${cur === '__biz' ? '<option value="__biz" selected>会社のカード</option>' : ''}<option value="personal" ${cur === 'personal' ? 'selected' : ''}>個人のカード</option></select></td></tr>`; }).join('')}</table>` : '';
+    const split = (s.platform || []).length ? `<div class="card"><h3>ネットの購入履歴を分ける</h3>${tailTbl}
+      ${unset.length ? `<p style="color:var(--warn-ink)"><b>どのカードか決まっていない注文が ${unset.length}件（${yen(unset.reduce((a, p) => a + (p.total || 0), 0))}）あります。</b>上で「どのカード？」を選ぶと照合に入ります。</p>` : ''}
+      <p class="muted">${tailsSeen.size ? '' : C.tails(s.settings.companyCards).length ? `会社のカード（下4桁 ${esc(C.tails(s.settings.companyCards).join('・'))}）で払った注文だけを使います。` : '<b style="color:var(--warn-ink)">会社のカードの下4桁が未設定です。</b>履歴の注文を全部使っています。<button class="btn sm" data-go="settings">設定する</button>'}</p>
+      <table class="recon"><tr><th></th><th class="r">注文</th><th class="r">金額</th></tr><tr><td>会社のカード</td><td class="r">${comp.length}</td><td class="r">${yen(comp.reduce((a, p) => a + (p.total || 0), 0))}</td></tr><tr><td>ほかのカード（個人など）</td><td class="r">${pers.length}</td><td class="r">${yen(pers.reduce((a, p) => a + (p.total || 0), 0))}</td></tr></table>
+      ${pers.length ? `<details><summary>ほかのカードの注文を見る（カードを選び間違えたものは「会社の買い物」に）</summary>${pers.map(p => ord(p, `<button class="btn sm" data-platbiz="${esc(p.id)}|1">会社の買い物</button>`)).join('')}</details>` : ''}
+      ${comp.length ? `<details><summary>会社のカードの注文を見る（個人のものは「個人の買い物」に）</summary>${comp.map(p => ord(p, `<button class="btn sm" data-platbiz="${esc(p.id)}|0">個人の買い物</button>`)).join('')}</details>` : ''}</div>` : '';
     const step2 = `<div class="card"><h3>② 証拠と照合する</h3><p class="muted">カード明細の行を、レシートやネットの注文と結びます。分からないものは「確認」に出ます。</p>
       ${tbl('カード明細の行', kinds.map(([l, f], i) => row(l, cardTx.filter(f), { warn: i === 3 })))}
       <p class="muted">上の4つの合計 ${yen(kinds.reduce((a, [, f]) => a + sum(cardTx.filter(f)), 0))} ／ カード明細の合計 ${yen(sum(cardTx))} ${ok(kinds.reduce((a, [, f]) => a + sum(cardTx.filter(f)), 0), sum(cardTx))}</p>
@@ -53,6 +85,6 @@
     const step3 = `<div class="card"><h3>③ 項目（提案 → 本人が確認）</h3>
       ${tbl('取引', [row('確定', tx.filter(t => t.status === '確定')), row('提案あり（決まりから）・確定前', tx.filter(t => t.status !== '確定' && t.category)), row('項目なし・確定前', tx.filter(t => t.status !== '確定' && !t.category), { warn: true }), row('要確認（「確認」に出ているもの）', tx.filter(t => t.status === 'これ何？'), { warn: true })])}</div>`;
 
-    return `<h2>照合の内訳</h2><p class="muted">数が合わないときは、ここで「どの段階の、どの出どころ」かを見ます。行の「見る」から1件ずつ開けます。${month && month !== 'all' ? `（${esc(month)}）` : ''}</p>${step1}${step2}${step3}`;
+    return `<h2>照合の内訳</h2><p class="muted">数が合わないときは、ここで「どの段階の、どの出どころ」かを見ます。行の「見る」から1件ずつ開けます。${month && month !== 'all' ? `（${esc(month)}）` : ''}</p>${step1}${split}${step2}${step3}`;
   };
 })();

@@ -266,7 +266,24 @@
     const rows = (state.cardRows || []).slice();
     const recs = (state.receipts || []).filter(r => !r.mergedInto).map(r => ({ ...r, ext: r.manual ? { ...C.readReceipt(r.text, r), ...r.manual, problems: [] } : C.readReceipt(r.text, r) }));
     const payOv = new Map((state.decisions || []).filter(d => d.type === 'platpay').map(d => [d.platform, d.pay]));
-    const plats = (state.platform || []).map(p => payOv.has(p.id) ? { ...p, pay: payOv.get(p.id) } : p);
+    const plats0 = (state.platform || []).map(p => payOv.has(p.id) ? { ...p, pay: payOv.get(p.id) } : p);
+    // 会社のカードの下4桁（設定）で、履歴の注文を「会社のカード」と「ほかのカード（個人）」に分ける。
+    // 下4桁が書いていない注文は会社の方に残す。分け間違いは人が直せる（decisions: platbiz）
+    const tails = C.tails(S.companyCards), bizOv = new Map(D.filter(d => d.type === 'platbiz').map(d => [d.platform, d.biz]));
+    // tailMap（設定）：下4桁 → カードの名前 または 'personal'。下4桁ごとに一度だけ決めればよい
+    const tmap = S.tailMap || {}, configured = tails.length || Object.keys(tmap).length;
+    const personal = [], unset = [];
+    const plats = plats0.map(p => {
+      const t = C.cardTail(p.pay);
+      let st = 'biz', card = null;
+      if (t && tmap[t]) { if (tmap[t] === 'personal') st = 'personal'; else card = tmap[t]; }
+      else if (t && configured && !tails.includes(t)) st = 'unset';
+      if (bizOv.has(p.id)) st = bizOv.get(p.id) ? 'biz' : 'personal';
+      const q = { ...p, tail: t, cardName: card };
+      if (st === 'personal') personal.push({ ...q, how: bizOv.has(p.id) ? '人' : '自動（カードの下4桁）' });
+      if (st === 'unset') unset.push(q);
+      return st === 'biz' ? q : null;
+    }).filter(Boolean);
     const dec = (type) => D.filter(d => d.type === type);
     const res = { link: new Map(), linkBy: new Map(), whatIs: [], dupOf: new Map(), method: new Map(), why: new Map() };
     const setLink = (rowId, evid, how) => { res.link.set(rowId, (res.link.get(rowId) || []).concat(evid)); res.linkBy.set(evid, { row: rowId, how }); };
@@ -456,7 +473,7 @@
     }));
     tx.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
 
-    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs), online: res.online };
+    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs), online: res.online, personal, unset, companyOrders: plats.filter(p => (state.platform || []).some(q => q.id === p.id)) };
   };
 
   function ruleFor(S, text) {
@@ -486,6 +503,9 @@
     return s;
   }
   C.ruleFor = ruleFor;
+  // 支払い方法の文字からカードの下4桁を取り出す（「法人カード ****8801」「Mastercard 末尾が 3307」「VISA(1234)」など）
+  C.cardTail = s => { const m = C.nfkc(String(s || '')).match(/(?:\*{2,}|末尾(?:が)?|下4桁|x{2,}|-)\s*(\d{4})|(\d{4})\s*\)?\s*$/i); return m ? (m[1] || m[2]) : null; };
+  C.tails = v => (Array.isArray(v) ? v.join(',') : String(v || '')).split(/[,、\s]+/).map(x => C.nfkc(x).replace(/\D/g, '')).filter(x => x.length === 4);
 
   /* ---------- ネットの注文とカード明細の突き合わせ（商品の組み合わせ） ---------- */
   // どのサイトか：カード明細の名前・注文履歴の名前の両方から決める（Amazon と楽天を取り違えない）
@@ -507,10 +527,12 @@
     });
     const rws = rows.filter(r => C.siteOf(r.payee));
     const siteOk = (r, x) => { const st = C.siteOf(r.payee); if (st === 'paypay') return x.site === 'yahoo' && C.sim(r.payee.replace(/^PAYPAY\*/i, ''), x.o.store || '') >= 0.5; return x.site === st; };
+    // 注文のカード（下4桁から分かるとき）と、明細のカードが違うものは結ばない
+    const cardOk = (r, x) => !x.o.cardName || !r.card || x.o.cardName === r.card;
     let wholeOnly = true;
     const combosFor = r => {
       const site = C.siteOf(r.payee), res = [];
-      ord.filter(x => siteOk(r, x) && r.date >= C.addDays(x.o.date, -3) && C.days(r.date, x.o.date) <= (S.onlineDays || C.ONLINE_DAYS)).forEach(x => {
+      ord.filter(x => siteOk(r, x) && cardOk(r, x) && r.date >= C.addDays(x.o.date, -3) && C.days(r.date, x.o.date) <= (S.onlineDays || C.ONLINE_DAYS)).forEach(x => {
         const L = x.lines.filter(l => !x.usedLines.has(l.key)).slice(0, 14), n = L.length;
         // 返品は、もう請求に使った商品の中から探す
         if (r.amount < 0) { x.lines.forEach(l => { if (l.amount === -r.amount) res.push({ x, set: [l], ship: false, pts: false, refund: true }); }); return; }

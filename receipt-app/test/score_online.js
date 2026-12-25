@@ -5,7 +5,7 @@ const C = require('../core.js');
 const dir = process.argv[2] || path.join(__dirname, 'dummy_online');
 const key = JSON.parse(fs.readFileSync(path.join(dir, 'answer_key.json'), 'utf8'));
 const rd = p => C.decode(fs.readFileSync(path.join(dir, p)));
-const state = { settings: C.defaultSettings(), cardRows: [], platform: [], receipts: [], decisions: [], overrides: {} };
+const state = { settings: { ...C.defaultSettings(), companyCards: '', tailMap: process.env.NOTAIL ? {} : process.env.HALF ? { 8801: 'card_A' } : { 8801: 'card_A', 3302: 'card_B', 1234: 'personal' } }, cardRows: [], platform: [], receipts: [], decisions: [], overrides: {} };
 const lineId = new Map();
 for (const f of fs.readdirSync(path.join(dir, 'cards'))) { const rows = C.readCardCsv(rd('cards/' + f), f.replace(/\.csv$/, ''), f); rows.forEach((r, i) => lineId.set(`${f}#${i + 1}`, r)); state.cardRows.push(...rows); }
 const NAME = { 'amazon.csv': 'Amazon', 'rakuten.csv': '楽天', 'yahoo.csv': 'Yahoo' };
@@ -33,4 +33,4 @@ for (const k of key.lines) {
 // おとり：ネットに見えるがお店での支払い → ネットの注文と結んではいけない
 for (const d of key.decoys_offline_that_look_online) { const name = d.split(' ')[0]; state.cardRows.filter(r => r.payee === name).forEach(r => { const ev = (R.tx.find(t => t.id === 'T:' + r.id) || {}).evidence || []; if (ev.some(e => state.platform.some(p => p.id === e))) { wrong++; res.push(`✗ おとり ${name} をネットの注文と結んだ`); } }); }
 res.forEach(x => console.log(x));
-console.log(JSON.stringify({ lines: key.lines.length, ok, wrong, toHuman, silent, left: (R.online || { left: [] }).left.length, ms }));
+console.log(JSON.stringify({ lines: key.lines.length, ok, wrong, toHuman, silent, left: (R.online || { left: [] }).left.length, personal: R.personal.length, unset: R.unset.map(p => p.ref + " " + p.pay), ms }));
