@@ -567,7 +567,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     });
     // 項目の提案（過去の答えから）：決まりがないお店は、前に人が付けた項目を出す（freee の「推測」と同じ）。確定は人
     { const seen = new Map(); tx.forEach(t => { const o = ov[t.id]; if (o && o.category) { const k = C.normName(t.payeeRaw || t.payee); const m = seen.get(k) || new Map(); m.set(o.category, (m.get(o.category) || 0) + 1); seen.set(k, m); } });
-      tx.forEach(t => { t.cands = C.suggestCats(t, S, seen); if (t.category || (ov[t.id] && ov[t.id].category)) return; if (t.cands.length) { t.category = t.cands[0].cat; t.suggestedBy = t.cands[0].why; } }); }
+      // レシートを送ったときに本人が選んだ科目は、いちばん上の候補にして、そのまま入れる
+      const recCat = new Map(recs.filter(r => r.category).map(r => [r.id, r.category]));
+      tx.forEach(t => {
+        t.cands = C.suggestCats(t, S, seen);
+        const rc = (t.evidence || []).map(id => recCat.get(id)).find(Boolean);
+        if (rc) { t.cands = [{ cat: rc, why: 'レシートを送ったときに選んだ' }, ...t.cands.filter(c => c.cat !== rc)].slice(0, 5); }
+        if (ov[t.id] && ov[t.id].category) return;
+        if (rc) { t.category = rc; t.suggestedBy = 'レシートを送ったときに選んだ'; return; }
+        if (t.category) return;
+        if (t.cands.length) { t.category = t.cands[0].cat; t.suggestedBy = t.cands[0].why; }
+      }); }
     // 二重の疑い：証拠のないカード明細と、カード明細に結ばれていないレシートが、金額ほぼ同じ・日付が近い
     const loneCard = tx.filter(t => t.src && t.src.card && !t.evidence.length && !t.transfer);
     const loneRec = tx.filter(t => t.src && t.src.ext && !/現金/.test(t.method));
@@ -879,14 +889,17 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 
   async function addReceipts(files) {
     const memo = ($('#memo') || {}).value ? $('#memo').value.trim() : '';
+    const category = recCat || '';
+    if (MEAL.includes(category) && !memo && !confirm('会議費・接待交際費は「誰と何人」を残しておくと、1人1万円以下の飲食費として扱えます。書かずに送りますか？')) return;
     for (const f of files) {
       const pid = uid('ph'); await Store.putPhoto(pid, await shrink(f));
-      const r = { id: uid('r_') + '.jpg', photo: pid, text: '', memo, uploaded_at: now(), uploaded_by: S.settings.user };
+      const r = { id: uid('r_') + '.jpg', photo: pid, text: '', memo, category, uploaded_at: now(), uploaded_by: S.settings.user };
       // Google ドライブ版では、写真の文字をドライブの文字読み取りで読む（読めなければ「確認が必要」に回る）
       if (Store.ocr) { try { r.text = (await Store.ocr(pid)) || ''; } catch (e) { } }
       S.receipts.push(r);
     }
-    log('レシート', '写真', '', `${files.length}枚`);
+    log('レシート', '写真', '', `${files.length}枚 ${category}`);
+    recCat = null;
     await commit(`レシート ${files.length}枚 受け取りました`);
   }
   async function addCsvs(files, slot) {
@@ -913,15 +926,22 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   }
 
   /* ---------- ① レシート ---------- */
+  // 写真と一緒に勘定科目を選ぶ（その場で決めておく。あとで帳簿で直せる）。よく使う科目だけを大きなボタンで出す
+  const QUICK = ['会議費', '接待交際費', '消耗品費', '車両費', '旅費交通費', '仕入高'];
+  const MEAL = ['会議費', '接待交際費'];
+  let recCat = null;
   function vRec() {
     const recs = (R ? R.receipts : []).slice().sort((a, b) => String(b.uploaded_at).localeCompare(a.uploaded_at));
     const ask = new Set(R.whatIs.map(w => w.receipt).filter(Boolean));
     const st = r => R.links.has(r.id) ? '<span class="st sc">カード明細と結べました</span>' : R.method.has(r.id) ? `<span class="st sc">${esc(R.method.get(r.id).m)}</span>` : ask.has(r.id) ? '<span class="st sq">確認が必要</span>' : R.dup.has(r.id) ? '<span class="st">重複</span>' : '<span class="st sw">明細を待っています</span>';
     return `<h2>レシート</h2>
-      <label class="btn pri big" style="cursor:pointer;min-height:96px;font-size:20px">📷 レシートを撮る<input type="file" id="cam" accept="image/*" capture="environment" multiple style="display:none"></label>
-      <label class="f" style="margin-top:12px"><span>ひとこと（なくてよい）</span><input type="text" id="memo" placeholder="飲食なら：誰と何人（例：〇〇様と4人）"></label>
-      <div class="row"><label class="btn sm" style="cursor:pointer">写真・PDF を選ぶ<input type="file" id="pick" accept="image/*,.pdf" multiple style="display:none"></label><span class="muted">続けて何枚でも送れます</span></div>
-      ${recs.length ? `<h3>送ったレシート（${recs.length}枚）</h3><div class="card list">${recs.slice(0, 50).map(r => `<div class="it" style="cursor:default"><div class="d">${esc(((r.ext && r.ext.date) || String(r.uploaded_at).slice(0, 10)).slice(5))}</div><div class="m"><div class="p">${esc((r.ext && r.ext.store) || '（読み取り中・読めませんでした）')}</div><div class="s">${r.memo ? esc(r.memo) + ' ・ ' : ''}${st(r)}</div></div><div class="a">${r.ext && r.ext.total != null ? yen(r.ext.total) : ''}</div></div>`).join('')}</div>` : ''}`;
+      <div class="card"><b>1. 何の費用？</b><div class="chips" style="margin-top:8px">${QUICK.map(c => `<button class="chip ${recCat === c ? 'on' : ''}" data-reccat="${esc(c)}">${esc(c)}</button>`).join('')}<select data-reccatsel style="width:auto;min-height:44px"><option value="">ほか</option>${S.settings.categories.filter(c => !QUICK.includes(c)).map(c => `<option ${recCat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+        ${MEAL.includes(recCat) ? `<label class="f" style="margin-top:8px"><span>誰と何人（会議費・接待交際費のときに必要）</span><input type="text" id="memo" placeholder="例：〇〇様と4人"></label><p class="muted" style="margin:0">1人1万円以下の飲食費として扱うには、参加者と人数の記録が要ります（国税庁 No.5265）。</p>` : ''}
+        <p class="muted" style="margin:8px 0 0">分からなければ選ばなくてかまいません。帳簿で候補から選べます。</p></div>
+      <b>2. 写真を送る</b>
+      <label class="btn pri big" style="cursor:pointer;min-height:88px;font-size:20px;margin-top:8px">📷 レシートを撮る<input type="file" id="cam" accept="image/*" capture="environment" multiple style="display:none"></label>
+      <div class="row" style="margin-top:8px"><label class="btn sm" style="cursor:pointer">写真・PDF を選ぶ<input type="file" id="pick" accept="image/*,.pdf" multiple style="display:none"></label><span class="muted">続けて何枚でも送れます</span></div>
+      ${recs.length ? `<h3>送ったレシート（${recs.length}枚）</h3><div class="card list">${recs.slice(0, 50).map(r => `<div class="it" style="cursor:default"><div class="d">${esc(((r.ext && r.ext.date) || String(r.uploaded_at).slice(0, 10)).slice(5))}</div><div class="m"><div class="p">${esc((r.ext && r.ext.store) || '（読み取り中・読めませんでした）')}</div><div class="s">${r.category ? esc(r.category) + ' ・ ' : ''}${r.memo ? esc(r.memo) + ' ・ ' : ''}${st(r)}</div></div><div class="a">${r.ext && r.ext.total != null ? yen(r.ext.total) : ''}</div></div>`).join('')}</div>` : ''}`;
   }
 
   /* ---------- ② 明細を入れる ---------- */
@@ -933,20 +953,26 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     const comp = C.tails(S.settings.companyCards), tm = S.settings.tailMap || {};
     const unsetN = [...tails.keys()].filter(t => !comp.includes(t) && tm[t] !== 'personal').length;
     const tailQ = [...tails].map(([t, v]) => { const cur = comp.includes(t) ? 'biz' : tm[t] === 'personal' ? 'personal' : ''; return `<div class="it" style="cursor:default${cur ? '' : ';background:var(--warn-bg)'}"><div class="m"><div class="p">下4桁 <b>${esc(t)}</b>（${v.n}件）</div><div class="s">${esc(v.label)}</div></div><button class="chip ${cur === 'biz' ? 'on' : ''}" data-tail="${esc(t)}|biz">会社</button><button class="chip ${cur === 'personal' ? 'on' : ''}" data-tail="${esc(t)}|personal">個人</button></div>`; }).join('');
-    const have = (o, unit) => Object.keys(o).length ? `<table style="margin-top:8px">${Object.entries(o).map(([k, c]) => `<tr><td>${esc(k)}<br><span class="muted">${esc(c.from.slice(5))}〜${esc(c.to.slice(5))}</span></td><td class="n">${c.n}${unit}</td><td class="n">${yen(c.sum)}</td></tr>`).join('')}</table>` : '';
-    const step = (n, done) => `<span style="display:inline-flex;width:28px;height:28px;border-radius:50%;align-items:center;justify-content:center;font-weight:700;margin-right:6px;background:${done ? 'var(--ok)' : 'var(--acc)'};color:#fff">${done ? '✓' : n}</span>`;
+    // 入っているものを「何月分」で見せる（利用日・注文日の月）。間の月が抜けていたら知らせる
+    const byMonth = (list, key, dateOf, amtOf) => { const m = {}; list.forEach(x => { const k = x[key], ym = String(dateOf(x)).slice(0, 7); const o = (m[k] = m[k] || {}); const v = (o[ym] = o[ym] || { n: 0, sum: 0 }); v.n++; v.sum += amtOf(x) || 0; }); return m; };
+    const gaps = yms => { const out = []; if (yms.length < 2) return out; let [y, mo] = yms[0].split('-').map(Number); const last = yms[yms.length - 1]; for (let i = 0; i < 36; i++) { mo++; if (mo > 12) { mo = 1; y++; } const k = `${y}-${String(mo).padStart(2, '0')}`; if (k >= last) break; if (!yms.includes(k)) out.push(k); } return out; };
+    const ymL = k => `${+k.slice(5)}月分`;
+    const have = (m, unit) => Object.keys(m).length ? Object.entries(m).map(([k, o]) => { const yms = Object.keys(o).sort(), g = gaps(yms); return `<div style="margin-top:10px"><b style="font-size:15px">${esc(k)}</b>${g.length ? ` <span class="st sq">${g.map(ymL).join('・')}がありません</span>` : ''}<table>${yms.map(ym => `<tr><td>${ymL(ym)} <span class="muted">${ym.slice(0, 4)}年</span></td><td class="n">${o[ym].n}${unit}</td><td class="n">${yen(o[ym].sum)}</td></tr>`).join('')}</table></div>`; }).join('') : '';
+    const cardsM = byMonth(S.cardRows, 'card', r => r.date, r => r.amount), sitesM = byMonth(S.platform, 'platform', p => p.date, p => p.total);
+    const COL = { 1: 'var(--acc)', 2: '#2f8f7f' };   // ① 青、② 落ち着いた青緑（蛍光色は使わない）
+    const step = (n, done) => `<span style="display:inline-flex;width:28px;height:28px;border-radius:50%;align-items:center;justify-content:center;font-weight:700;margin-right:6px;background:${done ? 'var(--ok)' : COL[n]};color:#fff">${done ? '✓' : n}</span>`;
     return `<h2>明細を入れる <span class="muted">月に1回</span></h2>
-      <div class="card"><b>${step(1, S.cardRows.length)}カード明細</b>
+      <div class="card" style="border-left:5px solid ${COL[1]}"><b>${step(1, S.cardRows.length)}カード明細</b>
         <p class="muted">カード会社のサイトの「明細」から「CSV ダウンロード」で保存したファイル。カードが2枚なら2つとも。</p>
-        <label class="btn pri" style="cursor:pointer">カード明細のファイルを選ぶ<input type="file" id="cardfiles" accept=".csv,text/csv" multiple style="display:none"></label>
-        ${have(cards, '行')}</div>
-      <div class="card"><b>${step(2, S.platform.length && !unsetN)}ネットの購入履歴</b>
+        <label class="btn pri" style="cursor:pointer;background:${COL[1]};border-color:${COL[1]}">カード明細のファイルを選ぶ<input type="file" id="cardfiles" accept=".csv,text/csv" multiple style="display:none"></label>
+        ${have(cardsM, '行')}</div>
+      <div class="card" style="border-left:5px solid ${COL[2]}"><b>${step(2, S.platform.length && !unsetN)}ネットの購入履歴</b>
         <p class="muted">Amazon・楽天・Yahoo などの購入履歴（CSV）。サイトはファイルの中身から見分けます。</p>
-        <label class="btn pri" style="cursor:pointer">購入履歴のファイルを選ぶ<input type="file" id="platfiles" accept=".csv,text/csv" multiple style="display:none"></label>
-        ${have(sites, '件')}
+        <label class="btn pri" style="cursor:pointer;background:${COL[2]};border-color:${COL[2]}">購入履歴のファイルを選ぶ<input type="file" id="platfiles" accept=".csv,text/csv" multiple style="display:none"></label>
+        ${have(sitesM, '件')}
         ${tails.size ? `<div style="margin-top:12px"><b>このカードは会社のもの？</b>${unsetN ? ` <span class="st sq">${unsetN}枚 未回答</span>` : ''}<p class="muted">履歴には個人のカードの買い物も入っています。カードの下4桁ごとに一度だけ選んでください。会社のカードの注文だけを帳簿に使います。</p><div class="list">${tailQ}</div></div>` : ''}</div>
       ${S.cardRows.length ? `<button class="btn ${justIn ? 'pri' : ''} big" data-v="book">帳簿を見る →</button>` : ''}
-      <p class="muted" style="margin-top:12px">同じファイルを2回入れても二重になりません。</p>`;
+      <p class="muted" style="margin-top:12px">月の区切りは、使った日（注文した日）の月です。前の月と期間が重なるファイルを入れても、同じ行は二重になりません。カード会社の「速報（未確定）」の明細ではなく、確定した明細を入れてください。</p>`;
   }
 
   /* ---------- ③ 帳簿 ---------- */
@@ -991,13 +1017,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   }
 
   function vBook() {
-    if (!S.cardRows.length && !S.receipts.length) return `<h2>帳簿</h2><div class="card done"><b>📄</b>まだ何も入っていません。<br>まず <b>カード明細</b> を入れてください。<div style="margin-top:12px"><button class="btn pri" data-v="up">明細を入れる</button></div></div>`;
+    if (!S.cardRows.length && !S.receipts.length) return `<h2>帳簿</h2><div class="card" style="text-align:center;padding:32px 16px"><div style="font-size:40px">📄</div><p>まだ何も入っていません。</p><p class="muted">「明細を入れる」でカード明細・購入履歴を入れるか、「レシート」で写真を送ると、ここに並びます。</p><div class="row" style="justify-content:center"><button class="btn pri" data-v="up">明細を入れる</button><button class="btn" data-v="rec">レシートを送る</button></div></div>`;
     const all = R.tx.filter(inM), sum = a => a.reduce((x, t) => x + (t.amount || 0), 0);
     const q = R.whatIs.length, todo = all.filter(t => t.status === '確認待ち'), done = all.filter(t => t.status === '確定');
     if (!tab) tab = q ? 'q' : 'todo';
     const months = [...new Set(R.tx.map(t => String(t.date || '').slice(0, 7)).filter(Boolean))].sort();
     const line = (t, conf) => `<div class="it" style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee)}</div><div class="s">${evBadge(t)} ${esc((t.content || '').slice(0, 40))}</div></div><div class="a">${yen(t.amount)}</div>
-      <div style="flex-basis:100%;display:flex;gap:8px;align-items:center;margin-top:4px">${conf ? `<span style="flex:1"><b>${esc(t.category || '')}</b></span><button class="btn sm" data-unconf="${esc(t.id)}">確定を外す</button>` : `${catSel(t.id, t.category, t.cands)}<button class="btn sm pri" data-conf="${esc(t.id)}">確定</button>`}</div>
+      <div style="flex-basis:100%;display:flex;gap:8px;align-items:center;margin-top:4px">${conf ? `<span style="flex:1"><b>${esc(t.category || '')}</b>${(S.exported || {})[t.id] ? ` <span class="st">freee へ書き出し済み</span>` : ''}</span><button class="btn sm" data-unconf="${esc(t.id)}">確定を外す</button>` : `${catSel(t.id, t.category, t.cands)}<button class="btn sm pri" data-conf="${esc(t.id)}">確定</button>`}</div>
       ${!conf && t.suggestedBy ? `<div class="muted" style="flex-basis:100%;font-size:13px">候補の理由：${esc(t.suggestedBy)}</div>` : ''}</div>`;
     const tabBtn = (k, l, n) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="cnt">${n}</span>` : ''}</button>`;
     let body = '';
@@ -1009,7 +1035,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <div class="tiles"><div class="tile"><div class="l">支払いの合計</div><div class="n" style="font-size:22px">${yen(sum(all))}</div><div class="l">${all.length}件</div></div><div class="tile ${done.length === all.length && all.length ? 'ok' : ''}"><div class="l">確定</div><div class="n">${done.length}<span style="font-size:16px"> / ${all.length}</span></div><div class="bar"><i style="width:${all.length ? Math.round(done.length / all.length * 100) : 0}%"></i></div></div></div>
       <div class="tabs">${tabBtn('q', '確認が必要', q)}${tabBtn('todo', '未確定', todo.length)}${tabBtn('done', '確定済み', 0)}</div>
       ${body}
-      <div class="card" style="margin-top:16px"><b>freee に入れる</b><p class="muted">確定した ${done.length}件を、freee の「取引インポート」の形で書き出します。</p><button class="btn pri" data-export ${done.length ? '' : 'disabled'}>freee 用に書き出す（CSV）</button></div>`;
+      ${(() => { const ex = S.exported || {}, fresh = done.filter(t => !ex[t.id]); return `<div class="card" style="margin-top:16px"><b>freee に入れる</b><p class="muted">確定したもののうち、まだ書き出していない ${fresh.length}件を、freee の「取引インポート」の形で書き出します。書き出したものは覚えておくので、2回入れて二重になることはありません（書き出し済み ${done.length - fresh.length}件）。</p><button class="btn pri" data-export ${fresh.length ? '' : 'disabled'}>${fresh.length ? `freee 用に書き出す（${fresh.length}件）` : '新しく書き出すものはありません'}</button></div>`; })()}`;
   }
 
   async function answer(i, act, arg) {
@@ -1060,12 +1086,14 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     if (ds.tail) { const [tl, k] = ds.tail.split('|'); const st = S.settings; const comp = C.tails(st.companyCards).filter(x => x !== tl); st.tailMap = { ...(st.tailMap || {}) }; delete st.tailMap[tl]; if (k === 'biz') comp.push(tl); else st.tailMap[tl] = 'personal'; st.companyCards = comp.join(','); log('設定', 'カードの下4桁', tl, k === 'biz' ? '会社' : '個人'); return commit(k === 'biz' ? '会社のカードにしました' : '個人のカードにしました'); }
     if (ds.ans) { const [i, act, arg] = ds.ans.split('|'); return answer(i, act, arg); }
     if (ds.conf) { const tx = R.tx.find(x => x.id === ds.conf); const cat = (document.querySelector(`[data-cat="${CSS.escape(ds.conf)}"]`) || {}).value; if (!tx) return; if (!cat) return toast('勘定科目を選んでください'); confirmTx(tx, cat); return commit('確定しました'); }
-    if (ds.unconf) { const o = S.overrides[ds.unconf]; if (o) { o.confirmed = false; log(ds.unconf, '確定を外す', '', ''); } return commit('確定を外しました'); }
+    if (ds.unconf) { const ex = (S.exported || {})[ds.unconf]; if (ex && !confirm('これはもう freee に書き出しています。ここで直したら、freee 側も同じように直してください。確定を外しますか？')) return; const o = S.overrides[ds.unconf]; if (o) { o.confirmed = false; log(ds.unconf, '確定を外す', '', ''); } if (ex) delete S.exported[ds.unconf]; return commit(ex ? '確定を外しました（freee 側も直してください）' : '確定を外しました'); }
+    if (ds.reccat !== undefined) { recCat = recCat === ds.reccat ? null : ds.reccat; return render(); }
     if ('confall' in ds) { const list = R.tx.filter(inM).filter(x => x.status === '確認待ち' && x.category); list.forEach(x => confirmTx(x, x.category)); return commit(`${list.length}件 確定しました`); }
-    if ('export' in ds) { const csv = C.toAccountingCSV(R.tx.filter(inM).filter(x => x.status === '確定'), S.settings, 'freee'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `freee取引_${month === 'all' ? now().slice(0, 10) : month}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); log('書き出し', 'freee', '', month); return commit('書き出しました'); }
+    if ('export' in ds) { S.exported = S.exported || {}; const list = R.tx.filter(inM).filter(x => x.status === '確定' && !S.exported[x.id]); list.forEach(x => { S.exported[x.id] = now(); }); const csv = C.toAccountingCSV(list, S.settings, 'freee'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `freee取引_${month === 'all' ? now().slice(0, 10) : month}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); log('書き出し', 'freee', '', `${month} ${list.length}件`); return commit(`${list.length}件 書き出しました`); }
   });
   document.addEventListener('change', async e => {
     const id = e.target.id;
+    if (e.target.dataset.reccatsel !== undefined) { recCat = e.target.value || null; return render(); }
     if (id === 'cam' || id === 'pick') return addReceipts([...e.target.files]);
     if (id === 'cardfiles') return addCsvs([...e.target.files], 'card');
     if (id === 'platfiles') return addCsvs([...e.target.files], 'plat');

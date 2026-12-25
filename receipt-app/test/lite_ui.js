@@ -28,11 +28,16 @@ const { chromium } = require('playwright'); const path = require('path'); const 
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-export]')]);
   const csv = fs.readFileSync(await dl.path(), 'utf8');
   await p.click('nav button[data-v=rec]'); await p.waitForTimeout(200);
+  await p.click('[data-reccat="会議費"]'); await p.waitForTimeout(150);
   await p.fill('#memo', '〇〇様と4人');
   await p.setInputFiles('#cam', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }); await p.waitForTimeout(600);
   await p.screenshot({ path: out + '/v2_rec.png', fullPage: true });
-  const recs = await p.locator('main .list .it').count();
+  const recs = await p.locator('main .list .it').count(); const recLine = await p.locator('main .list .it').first().innerText();
+  await p.click('nav button[data-v=book]'); await p.click('[data-tab=done]'); await p.waitForTimeout(150);
+  const exBtn = await p.locator('[data-export]').innerText();
+  await p.click('nav button[data-v=up]'); await p.waitForTimeout(150); const upTxt = await p.locator('main').innerText();
+  const months = (upTxt.match(/\d+月分/g) || []).length;
   await p.reload(); await p.waitForTimeout(500); const after = await p.locator('h2').first().innerText();
-  console.log(JSON.stringify({ first, emptyOk: /まず/.test(empty), toast, badge, badge2, todoN, csvLines: csv.trim().split('\n').length, recs, after, errs }));
+  console.log(JSON.stringify({ first, emptyOk: /まだ何も/.test(empty) && !/まず/.test(empty), toast, badge, badge2, todoN, csvLines: csv.trim().split('\n').length, recs, recLine, exBtn, months, after, errs }));
   await b.close();
 })();

@@ -482,7 +482,17 @@
     });
     // 項目の提案（過去の答えから）：決まりがないお店は、前に人が付けた項目を出す（freee の「推測」と同じ）。確定は人
     { const seen = new Map(); tx.forEach(t => { const o = ov[t.id]; if (o && o.category) { const k = C.normName(t.payeeRaw || t.payee); const m = seen.get(k) || new Map(); m.set(o.category, (m.get(o.category) || 0) + 1); seen.set(k, m); } });
-      tx.forEach(t => { t.cands = C.suggestCats(t, S, seen); if (t.category || (ov[t.id] && ov[t.id].category)) return; if (t.cands.length) { t.category = t.cands[0].cat; t.suggestedBy = t.cands[0].why; } }); }
+      // レシートを送ったときに本人が選んだ科目は、いちばん上の候補にして、そのまま入れる
+      const recCat = new Map(recs.filter(r => r.category).map(r => [r.id, r.category]));
+      tx.forEach(t => {
+        t.cands = C.suggestCats(t, S, seen);
+        const rc = (t.evidence || []).map(id => recCat.get(id)).find(Boolean);
+        if (rc) { t.cands = [{ cat: rc, why: 'レシートを送ったときに選んだ' }, ...t.cands.filter(c => c.cat !== rc)].slice(0, 5); }
+        if (ov[t.id] && ov[t.id].category) return;
+        if (rc) { t.category = rc; t.suggestedBy = 'レシートを送ったときに選んだ'; return; }
+        if (t.category) return;
+        if (t.cands.length) { t.category = t.cands[0].cat; t.suggestedBy = t.cands[0].why; }
+      }); }
     // 二重の疑い：証拠のないカード明細と、カード明細に結ばれていないレシートが、金額ほぼ同じ・日付が近い
     const loneCard = tx.filter(t => t.src && t.src.card && !t.evidence.length && !t.transfer);
     const loneRec = tx.filter(t => t.src && t.src.ext && !/現金/.test(t.method));
