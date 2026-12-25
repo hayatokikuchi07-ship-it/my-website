@@ -983,7 +983,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   const catSel = (id, cur, cands) => { const cs = (cands || []).map(c => c.cat); return `<select data-cat="${esc(id)}" style="flex:1"><option value="">勘定科目を選ぶ</option>${cs.length ? `<optgroup label="候補">${cs.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>` : ''}<optgroup label="すべて">${S.settings.categories.filter(c => !cs.includes(c)).map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup></select>`; };
   // 決まりに使う言葉：お店の名前の最初のまとまり（「ENEOS ﾏﾂﾓﾄSS」→「ENEOS」）。Amazon など店名だけの決まりは作らない（注文の照合が効かなくなるため）
   const ruleWord = p => { const full = C.nfkc(p || '').trim(), w = full.split(/[\s*＊]+/)[0] || ''; if (C.siteOf(w) || /^paypay$/i.test(w)) return full; return w.length >= 2 ? w : ''; };
-  const evBadge = t => { const e = t.evidence || []; if (e.some(id => platBy(id))) return '<span class="st sc">🛒 注文</span>'; if (e.length) return '<span class="st sc">🧾 レシート</span>'; if ((t.flags || []).includes('証拠なし')) return '<span class="st sq">証拠なし</span>'; return '<span class="st">明細のみ</span>'; };
+  // 何と結べたかを行に出す（このアプリが付け合わせた結果。freee との違いはここ）
+  const evBadge = t => { const e = t.evidence || [], ps = e.map(platBy).filter(Boolean); if (ps.length) { const p = ps[0], items = ps.flatMap(x => x.items || []); return `<span class="st sc">🛒 ${esc(p.platform)} ${esc(String(p.date).slice(5))} の注文と一致</span> <span class="muted">${esc(items[0] || '')}${items.length > 1 ? ` ほか${items.length - 1}点` : ''}</span>`; }
+    const rc = e.map(recBy).find(Boolean); if (rc) return `<span class="st sc">🧾 レシートと一致</span>${rc.memo ? ` <span class="muted">${esc(rc.memo)}</span>` : ''}`; if (e.length) return '<span class="st sc">🧾 レシート</span>'; if ((t.flags || []).includes('証拠なし')) return '<span class="st sq">証拠なし</span>'; return '<span class="st">明細のみ</span>'; };
   const inM = t => month === 'all' || String(t.date || '').startsWith(month);
 
   function qCards() {
@@ -1022,7 +1024,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
     const q = R.whatIs.length, todo = all.filter(t => t.status === '確認待ち'), done = all.filter(t => t.status === '確定');
     if (!tab) tab = q ? 'q' : 'todo';
     const months = [...new Set(R.tx.map(t => String(t.date || '').slice(0, 7)).filter(Boolean))].sort();
-    const line = (t, conf) => `<div class="it" style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee)}</div><div class="s">${evBadge(t)} ${esc((t.content || '').slice(0, 40))}</div></div><div class="a">${yen(t.amount)}</div>
+    const line = (t, conf) => `<div class="it" style="cursor:default;flex-wrap:wrap;align-items:flex-start"><div class="d">${esc((t.date || '').slice(5))}</div><div class="m"><div class="p">${esc(t.payee)}</div><div class="s">${evBadge(t)}</div></div><div class="a">${yen(t.amount)}</div>
       <div style="flex-basis:100%;display:flex;gap:8px;align-items:center;margin-top:4px">${conf ? `<span style="flex:1"><b>${esc(t.category || '')}</b>${(S.exported || {})[t.id] ? ` <span class="st">freee へ書き出し済み</span>` : ''}</span><button class="btn sm" data-unconf="${esc(t.id)}">確定を外す</button>` : `${catSel(t.id, t.category, t.cands)}<button class="btn sm pri" data-conf="${esc(t.id)}">確定</button>`}</div>
       ${!conf && t.suggestedBy ? `<div class="muted" style="flex-basis:100%;font-size:13px">候補の理由：${esc(t.suggestedBy)}</div>` : ''}</div>`;
     const tabBtn = (k, l, n) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}${n ? `<span class="cnt">${n}</span>` : ''}</button>`;
