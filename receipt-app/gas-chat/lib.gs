@@ -406,7 +406,11 @@
       if (res.linkBy.has(p.id) || usedE.has(p.id) || ambE.has(p.id) || (res.online && res.online.touched.has(p.id))) return;
       // 注文の領収書（注文番号が書いてある写真）がカード明細と結ばれていれば、その注文は見つかっている
       if (p.ref && p.ref.length >= 8 && recs.some(r => res.linkBy.has(r.id) && (r.text || '').includes(p.ref))) return;
-      if (/ギフト|残高|ポイント/.test(p.pay || '')) return; // カード以外で払った注文 → 取引一覧に独立した行として出す
+      if (/ギフト|残高|ポイント|コンビニ|代引|代金引換|銀行振込|後払い/.test(p.pay || '')) return; // カード以外で払った注文 → 取引一覧に独立した行として出す
+      // 全部キャンセル・未発送の注文は、お金が動いていないので聞かない
+      if (p.lines && p.lines.length && p.lines.every(l => l.cancelled)) return;
+      // 明細の最後の日から10日以内の注文は、次の明細で請求される見込み（聞かずに「請求待ち」）
+      if (latest && C.days(latest, p.date) <= S.tolDays * 2) { (res.waitOrders = res.waitOrders || []).push(p.id); return; }
       res.whatIs.push({ kind: 'platformmissing', platform: p.id, q: 'この注文に当たるカード明細が見つかりません' });
     });
 
@@ -439,7 +443,7 @@
       const row = rows.find(x => x.id === l.row); if (!row || row.amount !== r.ext.cardAmount) return;
       tx.push({ id: 'T:' + r.id + '#現金分', date: r.ext.date, payee: r.ext.store || '', amount: r.ext.total - r.ext.cardAmount, method: '現金（カードと併用）', content: [r.memo, ...r.ext.items].filter(Boolean).slice(0, 4).join(' / '), evidence: [r.id], link: '自動（併用の残り）', src: r });
     });
-    plats.filter(p => /ギフト|残高|ポイント/.test(p.pay || '') && !res.linkBy.has(p.id)).forEach(p =>
+    plats.filter(p => /ギフト|残高|ポイント|コンビニ|代引|代金引換|銀行振込|後払い/.test(p.pay || '') && !res.linkBy.has(p.id)).forEach(p =>
       tx.push({ id: 'T:' + p.id, date: p.date, payee: p.platform, amount: p.total, method: p.pay, content: p.items.slice(0, 4).join(' / '), evidence: [p.id], link: '支払い方法の列', src: p }));
     const openIds = new Set(res.whatIs.flatMap(w => [w.row && 'T:' + w.row, w.receipt && 'T:' + w.receipt, w.platform && 'T:' + w.platform, ...(w.options || []).map(o => 'T:' + o)]).filter(Boolean));
     tx.forEach(t => {
@@ -474,7 +478,7 @@
     }));
     tx.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id.localeCompare(b.id));
 
-    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs), online: res.online, personal, unset, companyOrders: plats.filter(p => (state.platform || []).some(q => q.id === p.id)) };
+    return { tx, whatIs: res.whatIs, receipts: recs, links: res.linkBy, dup: res.dupOf, suspect, method: res.method, stats: stats(tx, res.whatIs), online: res.online, waitOrders: res.waitOrders || [], personal, unset, companyOrders: plats.filter(p => (state.platform || []).some(q => q.id === p.id)) };
   };
 
   function ruleFor(S, text) {
@@ -504,6 +508,24 @@
     return s;
   }
   C.ruleFor = ruleFor;
+  // 入れたファイルが何かを、中身から決める（人に「どこの明細？」を選ばせない）
+  //  → { kind: 'card' | 'online' | null, site: 'Amazon' | '楽天' | 'Yahoo' | ほか }
+  C.detectCsv = (text, fileName) => {
+    const rows = C.parseCSV(text).slice(0, 10).map(r => r.map(x => C.nfkc(x)));
+    const head = rows.find(r => r.some(x => /日/.test(x)) && r.length >= 3) || [];
+    const H = head.join('|'), all = C.nfkc(text.slice(0, 20000)), fn = C.nfkc(fileName || '').toLowerCase();
+    const strong = /注文番号|注文日|ショップ名|ストア|出品者|取引ID/.test(H);
+    const online = strong || /商品名|購入日|商品|請求日/.test(H);
+    const card = /利用日|利用店|ご利用|利用金額|加盟店/.test(H);
+    if (!online && !card) return { kind: null };
+    if (card && !strong) return { kind: 'card' };
+    let site = null;
+    if (/amazon|アマゾン/.test(fn) || /\b\d{3}-\d{7}-\d{7}\b|D01-\d{7}-\d{7}/.test(all) || /出品者/.test(H)) site = 'Amazon';
+    else if (/rakuten|楽天/.test(fn) || /\d{6}-\d{8}-\d{10}/.test(all) || /ショップ名/.test(H) || /楽天/.test(rows[0] ? rows[0].join('') : '')) site = '楽天';
+    else if (/yahoo|ヤフー/.test(fn) || /ストア/.test(H)) site = 'Yahoo';
+    else site = (fileName || 'ネットの買い物').replace(/\.[^.]+$/, '');
+    return { kind: 'online', site };
+  };
   // 支払い方法の文字からカードの下4桁を取り出す（「法人カード ****8801」「Mastercard 末尾が 3307」「VISA(1234)」など）
   C.cardTail = s => { const m = C.nfkc(String(s || '')).match(/(?:\*{2,}|末尾(?:が)?|下4桁|x{2,}|-)\s*(\d{4})|(\d{4})\s*\)?\s*$/i); return m ? (m[1] || m[2]) : null; };
   C.tails = v => (Array.isArray(v) ? v.join(',') : String(v || '')).split(/[,、\s]+/).map(x => C.nfkc(x).replace(/\D/g, '')).filter(x => x.length === 4);

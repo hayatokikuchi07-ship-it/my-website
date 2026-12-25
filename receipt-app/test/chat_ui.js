@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
   const out = process.argv[2] || '/tmp';
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF || 1) });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
-  await p.goto('file://' + __dirname + '/../index.html');
+  await p.goto('file://' + __dirname + '/../full.html');
   await p.click('text=デモデータで試す'); await p.waitForTimeout(1500);
   await p.click('nav button[data-v=more]'); await p.click('text=秘書チャット'); await p.waitForTimeout(300);
   const lack0 = await p.evaluate(() => App.R.tx.filter(t => t.flags.includes('証拠なし')).length);

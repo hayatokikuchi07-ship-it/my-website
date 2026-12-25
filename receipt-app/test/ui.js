@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: +(process.env.DSF || 1) });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
-  await p.goto('file://' + __dirname + '/../index.html');
+  await p.goto('file://' + __dirname + '/../full.html');
   await p.click('text=デモデータで試す'); await p.waitForTimeout(800);
   await p.screenshot({ path: process.argv[2] + '/ui-home.png' });
   await p.click('nav button[data-v=whatis]'); await p.waitForTimeout(300);

@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('file://' + require('path').join(__dirname, '../index.html') + '');
+  await p.goto('file://' + require('path').join(__dirname, '../full.html') + '');
   await p.click('text=デモデータで試す'); await p.waitForTimeout(600);
   await p.click('nav button[data-v=whatis]');
   await p.click('text=明細だけでOK（今回だけ）'); await p.waitForTimeout(300);

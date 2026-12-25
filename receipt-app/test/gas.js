@@ -34,7 +34,7 @@ vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../
     const mk = (ok, ng) => new Proxy({}, { get: (_, fn) => fn === 'withSuccessHandler' ? (f => mk(f, ng)) : fn === 'withFailureHandler' ? (f => mk(ok, f)) : (...a) => window.__gas(fn, a).then(r => r.err ? ng && ng(new Error(r.err)) : ok && ok(r.ok)) });
     window.google = { script: { get run() { return mk(); } } };
   });
-  const html = fs.readFileSync(path.join(__dirname, '../gas/index.html'), 'utf8');
+  const tmpf = require('os').tmpdir() + '/gas-full.html'; require('child_process').execSync(`node ${path.join(__dirname, '../build.js')} ${tmpf} full.html`); const html = fs.readFileSync(tmpf, 'utf8');
   await page.goto('about:blank'); await page.setContent(html); await page.waitForTimeout(500);
   out.storeName = await page.evaluate(() => Store.name);
   out.user = await page.locator('#who').inputValue();

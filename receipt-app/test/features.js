@@ -3,7 +3,7 @@ const { chromium } = require('playwright'), path = require('path');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('file://' + path.join(__dirname, '../index.html'));
+  await p.goto('file://' + path.join(__dirname, '../full.html'));
   await p.evaluate(() => indexedDB.deleteDatabase('kurekaRecipt')); await p.reload(); await p.waitForTimeout(400);
   await p.click('text=デモデータで試す'); await p.waitForTimeout(600);
   const out = {};
