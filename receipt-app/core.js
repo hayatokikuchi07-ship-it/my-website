@@ -243,7 +243,23 @@
     usePay: false,              // 払う（請求書・給与・税金）の画面を出すか
     businesses: ['事業A', '事業B'],
     // 区分＝勘定科目の名前。会計ソフトの科目名に合わせて書き換える
-    categories: ['仕入高', '消耗品費', '車両費', '荷造運賃', '広告宣伝費', '通信費', '支払手数料', '旅費交通費', '会議費', '接待交際費', '修繕費', '水道光熱費', '雑費'],
+    categories: ['仕入高', '消耗品費', '車両費', '荷造運賃', '広告宣伝費', '通信費', '支払手数料', '旅費交通費', '会議費', '接待交際費', '修繕費', '水道光熱費', '新聞図書費', '諸会費', '福利厚生費', '雑費'],
+    // 勘定科目の候補を出すための言葉（お店や商品の名前に含まれていたら、その科目を候補に出す）。決めるのは人。先方に合わせて足し引きする
+    catHints: [
+      ['etc|高速|ネクスコ|nexco|首都高', '旅費交通費'], ['パーク|駐車|タクシー|jr|鉄道|バス|航空|全日空|日本航空', '旅費交通費'],
+      ['eneos|エネオス|出光|コスモ|シェル|ガソリン|軽油|オイル|タイヤ', '車両費'],
+      ['ドコモ|docomo|ntt|kddi|ソフトバンク|楽天モバイル|電話|携帯|google|workspace|microsoft|インターネット|サーバー|ドメイン', '通信費'],
+      ['ヤマト|佐川|郵便|ゆうパック|ゆうパケット|送料|運輸', '荷造運賃'],
+      ['イザカヤ|居酒屋|焼肉|ヤキニク|レストラン|寿司|すし|食堂|ショクドウ|海鮮|カイセン|ガスト|そば|蕎麦|ラーメン|料理', '会議費|接待交際費'],
+      ['ドトール|スターバックス|スタバ|コーヒー|カフェ|喫茶', '会議費'],
+      ['ケーキ|菓子|手土産|ギフト|花', '接待交際費'],
+      ['コメリ|カインズ|ホームセンター|アスクル|モノタロウ|文具|コピー用紙|用紙|電池|手袋|軍手|ロープ|カラビナ|ヘッドランプ|モンベル|工具|ドリル|ライト|ポット|鍋', '消耗品費'],
+      ['セブン|ローソン|ファミリーマート|ファミマ', '消耗品費|会議費'],
+      ['灯油|電気|ガス料金|水道|プロパン', '水道光熱費'],
+      ['kindle|書籍|図書|新聞|雑誌', '新聞図書費'],
+      ['prime|プライム|年会費|会費', '諸会費|支払手数料'],
+      ['修理|修繕|メンテ', '修繕費'], ['広告|meta|facebook|google広告|チラシ', '広告宣伝費'], ['手数料|振込', '支払手数料']
+    ],
     defaultRate: '10%',        // レシートに税率の行がないときに仮に置く税率（人が直せる）
     checkInvoiceNo: true,      // 証拠にインボイスの登録番号（T＋13桁）が見つからない行に印を付ける
     payAccount: { card: '未払金', cash: '現金', emoney: '電子マネー' },
@@ -466,7 +482,7 @@
     });
     // 項目の提案（過去の答えから）：決まりがないお店は、前に人が付けた項目を出す（freee の「推測」と同じ）。確定は人
     { const seen = new Map(); tx.forEach(t => { const o = ov[t.id]; if (o && o.category) { const k = C.normName(t.payeeRaw || t.payee); const m = seen.get(k) || new Map(); m.set(o.category, (m.get(o.category) || 0) + 1); seen.set(k, m); } });
-      tx.forEach(t => { if (t.category || (ov[t.id] && ov[t.id].category)) return; const m = seen.get(C.normName(t.payeeRaw || t.payee)); if (!m) return; const [cat] = [...m.entries()].sort((a, b) => b[1] - a[1])[0]; t.category = cat; t.suggestedBy = '前に同じお店で付けた項目'; }); }
+      tx.forEach(t => { t.cands = C.suggestCats(t, S, seen); if (t.category || (ov[t.id] && ov[t.id].category)) return; if (t.cands.length) { t.category = t.cands[0].cat; t.suggestedBy = t.cands[0].why; } }); }
     // 二重の疑い：証拠のないカード明細と、カード明細に結ばれていないレシートが、金額ほぼ同じ・日付が近い
     const loneCard = tx.filter(t => t.src && t.src.card && !t.evidence.length && !t.transfer);
     const loneRec = tx.filter(t => t.src && t.src.ext && !/現金/.test(t.method));
@@ -507,6 +523,15 @@
     return s;
   }
   C.ruleFor = ruleFor;
+  // 勘定科目の候補（最大5件。freee の「明細勘定科目推測」と同じ数）：①決まり ②前に同じお店で選んだ科目 ③名前の言葉
+  C.suggestCats = (t, S, past) => {
+    const out = [], add = (cat, why) => { if (cat && !out.some(x => x.cat === cat)) out.push({ cat, why }); };
+    const rule = ruleFor(S, `${t.payee} ${t.payeeRaw || ''}`); if (rule.category) add(rule.category, `決まり「${rule.word}」`);
+    const m = past && past.get(C.normName(t.payeeRaw || t.payee)); if (m) [...m.entries()].sort((a, b) => b[1] - a[1]).forEach(([c]) => add(c, '前に同じお店で選んだ'));
+    const text = C.normName(`${t.payee} ${t.payeeRaw || ''} ${t.content || ''}`).replace(/\s/g, '');
+    (S.catHints || []).forEach(([words, cats]) => { const hit = words.split('|').find(w => w && text.includes(C.normName(w).replace(/\s/g, ''))); if (hit) cats.split('|').forEach(c => add(c, `名前に「${hit}」`)); });
+    return out.slice(0, 5);
+  };
   // 入れたファイルが何かを、中身から決める（人に「どこの明細？」を選ばせない）
   //  → { kind: 'card' | 'online' | null, site: 'Amazon' | '楽天' | 'Yahoo' | ほか }
   C.detectCsv = (text, fileName) => {
